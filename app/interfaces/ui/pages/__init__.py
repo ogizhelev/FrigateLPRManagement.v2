@@ -17,7 +17,12 @@ from app.domain.values.results import AuthenticationError, DomainError
 
 
 def _container() -> Container:
-    return app.state.container  # type: ignore[no-any-return]
+    # nicegui.app is NiceGUI's own internal App, not the FastAPI app whose lifespan
+    # sets state.container.  Import the module lazily — by call-time it is fully
+    # initialised in sys.modules, so there is no circular-import issue.
+    import app.main as _main  # noqa: PLC0415
+
+    return _main.app.state.container  # type: ignore[no-any-return]
 
 
 async def _current_user() -> User | None:
