@@ -18,7 +18,7 @@ coverage.xml
 # Data
 /data/
 snapshots/
-
+v1_plates.csv
 # OS / editor
 .DS_Store
 *.swp
