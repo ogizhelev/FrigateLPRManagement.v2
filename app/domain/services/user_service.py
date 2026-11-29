@@ -6,13 +6,13 @@ not v1's magic ``user_id == 1`` check.
 
 from __future__ import annotations
 
-from app.core.security import hash_password, validate_password_strength
+from app.core.security import WeakPasswordError, hash_password, validate_password_strength
 from app.domain.models.audit import NewAuditLog
 from app.domain.models.user import NewUser, User
 from app.domain.policies.authz import ensure_role
 from app.domain.ports.uow import UnitOfWork, UnitOfWorkFactory
 from app.domain.values.enums import AuditAction, Role
-from app.domain.values.results import EntityNotFound, ProtectedAdminError
+from app.domain.values.results import EntityNotFound, PasswordPolicyViolation, ProtectedAdminError
 
 
 class UserService:
@@ -26,7 +26,10 @@ class UserService:
 
     async def create(self, actor: User, *, email: str, password: str, role: Role) -> User:
         ensure_role(actor, Role.ADMIN)
-        validate_password_strength(password)
+        try:
+            validate_password_strength(password)
+        except WeakPasswordError as exc:
+            raise PasswordPolicyViolation(str(exc)) from exc
         async with self._uow_factory() as uow:
             user = await uow.users.create(
                 NewUser(
