@@ -115,15 +115,11 @@ class SqlAlchemyRecognitionRepo:
         return path
 
     async def purge_older_than(self, cutoff: datetime) -> PurgeResult:
-        ids_stmt = select(PlateRecognitionORM.id).where(
-            PlateRecognitionORM.recognized_at < cutoff
-        )
+        ids_stmt = select(PlateRecognitionORM.id).where(PlateRecognitionORM.recognized_at < cutoff)
         ids = list((await self._s.execute(ids_stmt)).scalars().all())
         if not ids:
             return PurgeResult(recognitions_deleted=0, snapshot_paths=())
-        paths_stmt = select(SnapshotORM.storage_path).where(
-            SnapshotORM.recognition_id.in_(ids)
-        )
+        paths_stmt = select(SnapshotORM.storage_path).where(SnapshotORM.recognition_id.in_(ids))
         paths = tuple((await self._s.execute(paths_stmt)).scalars().all())
         # Null the back-FK, then delete recognitions (snapshots cascade).
         await self._s.execute(
@@ -131,7 +127,5 @@ class SqlAlchemyRecognitionRepo:
             .where(PlateRecognitionORM.id.in_(ids))
             .values(snapshot_id=None)
         )
-        await self._s.execute(
-            delete(PlateRecognitionORM).where(PlateRecognitionORM.id.in_(ids))
-        )
+        await self._s.execute(delete(PlateRecognitionORM).where(PlateRecognitionORM.id.in_(ids)))
         return PurgeResult(recognitions_deleted=len(ids), snapshot_paths=paths)

@@ -40,9 +40,7 @@ async def update_user(
     user: RequireAdmin,
     container: Annotated[Container, Depends(get_container)],
 ) -> UserOut:
-    updated = await container.users.update(
-        user, user_id, role=body.role, is_active=body.is_active
-    )
+    updated = await container.users.update(user, user_id, role=body.role, is_active=body.is_active)
     return UserOut.model_validate(updated)
 
 

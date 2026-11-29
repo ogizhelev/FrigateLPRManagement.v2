@@ -16,9 +16,7 @@ from app.domain.values.results import EntityNotFound
 
 
 class RecognitionService:
-    def __init__(
-        self, *, uow_factory: UnitOfWorkFactory, storage: SnapshotStoragePort
-    ) -> None:
+    def __init__(self, *, uow_factory: UnitOfWorkFactory, storage: SnapshotStoragePort) -> None:
         self._uow_factory = uow_factory
         self._storage = storage
 
@@ -57,9 +55,7 @@ class RecognitionService:
         async with self._uow_factory() as uow:
             await uow.recognitions.delete(recognition_id)
 
-    async def _ensure_access(
-        self, uow: UnitOfWork, user: User, rec: PlateRecognition
-    ) -> None:
+    async def _ensure_access(self, uow: UnitOfWork, user: User, rec: PlateRecognition) -> None:
         owner_id: int | None = None
         if rec.plate_id is not None:
             plate = await uow.plates.get(rec.plate_id)

@@ -25,9 +25,7 @@ class FilesystemSnapshotStorage:
         rel = Path(f"{now:%Y/%m/%d}") / f"recognition-{int(recognition_id)}.{ext}"
         target = self._resolve(rel)
         await asyncio.to_thread(self._write, target, data)
-        return StoredSnapshot(
-            storage_path=str(rel), size_bytes=len(data), mime_type=mime_type
-        )
+        return StoredSnapshot(storage_path=str(rel), size_bytes=len(data), mime_type=mime_type)
 
     async def load(self, storage_path: str) -> bytes:
         target = self._resolve(Path(storage_path))

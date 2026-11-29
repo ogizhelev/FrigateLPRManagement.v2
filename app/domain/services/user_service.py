@@ -24,9 +24,7 @@ class UserService:
         async with self._uow_factory() as uow:
             return await uow.users.list_all(limit=limit, offset=offset)
 
-    async def create(
-        self, actor: User, *, email: str, password: str, role: Role
-    ) -> User:
+    async def create(self, actor: User, *, email: str, password: str, role: Role) -> User:
         ensure_role(actor, Role.ADMIN)
         validate_password_strength(password)
         async with self._uow_factory() as uow:

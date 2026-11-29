@@ -119,9 +119,7 @@ class Container:
         self.auth = AuthService(uow_factory=self.uow_factory)
         self.plates = PlateService(uow_factory=self.uow_factory, cache=self.cache)
         self.users = UserService(uow_factory=self.uow_factory)
-        self.recognitions = RecognitionService(
-            uow_factory=self.uow_factory, storage=self.storage
-        )
+        self.recognitions = RecognitionService(uow_factory=self.uow_factory, storage=self.storage)
         self.retention = RetentionService(
             uow_factory=self.uow_factory,
             storage=self.storage,

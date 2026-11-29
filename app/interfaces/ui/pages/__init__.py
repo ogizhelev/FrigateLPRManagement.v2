@@ -51,9 +51,15 @@ def _layout(title: str, user: User) -> None:
         ui.label(f"Frigate LPR — {title}").classes("text-lg font-bold")
         with ui.row().classes("items-center gap-2"):
             ui.button("Dashboard", on_click=lambda: ui.navigate.to("/")).props("flat color=white")
-            ui.button("Plates", on_click=lambda: ui.navigate.to("/plates")).props("flat color=white")
-            ui.button("History", on_click=lambda: ui.navigate.to("/history")).props("flat color=white")
-            ui.button("Garage", on_click=lambda: ui.navigate.to("/garage")).props("flat color=white")
+            ui.button("Plates", on_click=lambda: ui.navigate.to("/plates")).props(
+                "flat color=white"
+            )
+            ui.button("History", on_click=lambda: ui.navigate.to("/history")).props(
+                "flat color=white"
+            )
+            ui.button("Garage", on_click=lambda: ui.navigate.to("/garage")).props(
+                "flat color=white"
+            )
             if user.role is Role.ADMIN:
                 ui.button("Settings", on_click=lambda: ui.navigate.to("/settings")).props(
                     "flat color=white"
@@ -132,10 +138,14 @@ def register_pages() -> None:
 
                 async def refresh_status() -> None:
                     s = await container.garage.get_status()  # type: ignore[union-attr]
-                    status.text = f"{s.state.value} ({s.position}%)" if s.configured else "not configured"
+                    status.text = (
+                        f"{s.state.value} ({s.position}%)" if s.configured else "not configured"
+                    )
 
                 ui.button("Open", on_click=lambda: _garage_open(container)).props("color=positive")
-                ui.button("Close", on_click=lambda: _garage_close(container)).props("color=negative")
+                ui.button("Close", on_click=lambda: _garage_close(container)).props(
+                    "color=negative"
+                )
                 ui.timer(3.0, refresh_status)
             with ui.card().classes("grow"):
                 ui.label("Recent recognitions").classes("font-bold")
@@ -250,7 +260,9 @@ def register_pages() -> None:
         if user.role.satisfies(Role.OPERATOR):
             with ui.row():
                 ui.button("Open", on_click=lambda: _garage_open(container)).props("color=positive")
-                ui.button("Close", on_click=lambda: _garage_close(container)).props("color=negative")
+                ui.button("Close", on_click=lambda: _garage_close(container)).props(
+                    "color=negative"
+                )
         ui.timer(2.0, refresh)
 
     @ui.page("/settings")

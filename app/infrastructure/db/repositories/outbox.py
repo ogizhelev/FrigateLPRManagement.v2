@@ -64,9 +64,7 @@ class SqlAlchemyOutboxRepo:
 
     async def mark_done(self, entry_id: int) -> None:
         await self._s.execute(
-            update(OutboxORM)
-            .where(OutboxORM.id == entry_id)
-            .values(status=OutboxStatus.DONE.value)
+            update(OutboxORM).where(OutboxORM.id == entry_id).values(status=OutboxStatus.DONE.value)
         )
 
     async def mark_failed(self, entry_id: int, *, dead_letter: bool = False) -> None:

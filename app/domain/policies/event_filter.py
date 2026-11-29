@@ -30,7 +30,5 @@ def event_filter(event: FrigateEvent, policy: EventFilterPolicy) -> FilterDecisi
         min_score = max(policy.global_min_score, match.min_score)
 
     if event.score < min_score:
-        return FilterDecision(
-            False, f"score {event.score:.3f} < min {min_score:.3f}"
-        )
+        return FilterDecision(False, f"score {event.score:.3f} < min {min_score:.3f}")
     return FilterDecision(True, "accepted")

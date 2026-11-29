@@ -43,9 +43,7 @@ class UserORM(Base):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class PlateORM(Base):
@@ -67,9 +65,7 @@ class PlateORM(Base):
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -95,9 +91,7 @@ class PlateRecognitionORM(Base):
         ForeignKey("snapshots.id", ondelete="SET NULL", use_alter=True, name="fk_rec_snapshot"),
         nullable=True,
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     snapshot: Mapped[SnapshotORM | None] = relationship(
         foreign_keys=[snapshot_id], post_update=True
@@ -114,9 +108,7 @@ class SnapshotORM(Base):
     storage_path: Mapped[str] = mapped_column(String(512))
     mime_type: Mapped[str] = mapped_column(String(64), default="image/jpeg")
     size_bytes: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AuditLogORM(Base):
@@ -152,9 +144,7 @@ class OutboxORM(Base):
         String(16), default="pending", server_default="pending", index=True
     )
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class MqttConfigORM(Base):
