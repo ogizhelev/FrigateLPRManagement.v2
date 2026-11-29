@@ -10,6 +10,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from nicegui import ui
+from starlette.middleware.sessions import SessionMiddleware
 
 from app.container import Container
 from app.core.observability import configure_logging, get_logger
@@ -41,6 +42,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
 
     app.add_middleware(SecurityHeadersMiddleware)
+    # Server-side session cookie — installed explicitly so it wraps BOTH the API
+    # (request.session) and the NiceGUI UI. NiceGUI detects this and reuses it
+    # rather than adding its own (so app.storage.user shares the same session).
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.secret_key,
+        https_only=settings.cookie_secure,
+        same_site="lax",
+        max_age=settings.session_max_age_seconds,
+    )
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -54,15 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_router)
 
     register_pages()
-    ui.run_with(
-        app,
-        storage_secret=settings.secret_key,
-        session_middleware_kwargs={
-            "https_only": settings.cookie_secure,
-            "same_site": "lax",
-            "max_age": settings.session_max_age_seconds,
-        },
-    )
+    ui.run_with(app, storage_secret=settings.secret_key)
     return app
 
 
