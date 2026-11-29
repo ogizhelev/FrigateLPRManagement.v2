@@ -43,8 +43,11 @@ class RecordingSink:
     def __init__(self) -> None:
         self.records: list[tuple[int | None, GarageActionStatus, OpenSource]] = []
 
-    async def record(self, *, recognition_id, status, source, normalized) -> None:  # type: ignore[no-untyped-def]
+    async def record(self, *, recognition_id, status, source, normalized, actor_id=None) -> None:  # type: ignore[no-untyped-def]
         self.records.append((recognition_id, status, source))
+
+    async def record_close(self, *, actor_id=None) -> None:  # type: ignore[no-untyped-def]
+        pass
 
 
 @pytest.fixture(autouse=True)

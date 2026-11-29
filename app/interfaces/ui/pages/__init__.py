@@ -136,7 +136,8 @@ def _logout() -> None:
     app.storage.user.clear()
     if uid:
         import asyncio  # noqa: PLC0415
-        asyncio.ensure_future(_container().auth.record_logout(int(uid)))
+        task = asyncio.create_task(_container().auth.record_logout(int(uid)))
+        task.add_done_callback(lambda _: None)
     ui.navigate.to("/login")
 
 
