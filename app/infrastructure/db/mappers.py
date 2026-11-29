@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from app.domain.models.audit import AuditLog
+from app.domain.models.passkey import Passkey
 from app.domain.models.plate import Plate
 from app.domain.models.recognition import PlateRecognition, Snapshot
 from app.domain.models.user import User
 from app.domain.values.enums import AuditAction, GarageActionStatus, Role
 from app.infrastructure.db.orm import (
     AuditLogORM,
+    PasskeyORM,
     PlateORM,
     PlateRecognitionORM,
     SnapshotORM,
@@ -82,5 +84,17 @@ def audit_to_domain(row: AuditLogORM) -> AuditLog:
         plate_number=row.plate_number,
         recognition_id=row.recognition_id,
         notes=row.notes,
+        created_at=row.created_at,
+    )
+
+
+def passkey_to_domain(row: PasskeyORM) -> Passkey:
+    return Passkey(
+        id=row.id,
+        user_id=row.user_id,
+        credential_id=row.credential_id,
+        public_key=row.public_key,
+        sign_count=row.sign_count,
+        device_name=row.device_name,
         created_at=row.created_at,
     )

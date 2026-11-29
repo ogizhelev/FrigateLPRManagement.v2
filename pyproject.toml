@@ -29,6 +29,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "pyjwt>=2.10",
     "itsdangerous>=2.2",
+    "webauthn>=2.0",
 ]
 
 [project.scripts]

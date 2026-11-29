@@ -22,6 +22,7 @@ class RecognitionOutcomeSink:
         status: GarageActionStatus,
         source: OpenSource,
         normalized: str,
+        actor_id: int | None = None,
     ) -> None:
         action = (
             AuditAction.GARAGE_OPEN_AUTO
@@ -39,7 +40,14 @@ class RecognitionOutcomeSink:
                 await uow.audit.record(
                     NewAuditLog(
                         action=action,
+                        actor_id=actor_id,
                         plate_number=normalized or None,
                         recognition_id=recognition_id,
                     )
                 )
+
+    async def record_close(self, *, actor_id: int | None = None) -> None:
+        async with self._uow_factory() as uow:
+            await uow.audit.record(
+                NewAuditLog(action=AuditAction.GARAGE_CLOSE_MANUAL, actor_id=actor_id)
+            )

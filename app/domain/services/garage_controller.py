@@ -17,7 +17,7 @@ import contextlib
 from datetime import datetime
 from typing import Protocol
 
-from app.core.observability import door_commands, recovery_reopens
+from app.core.observability import door_commands, get_logger, recovery_reopens
 from app.domain.models.config import EsphomeConfig
 from app.domain.policies import recovery
 from app.domain.policies.door import is_fully_open
@@ -36,6 +36,7 @@ from app.domain.values.results import (
 )
 from app.domain.values.tuning import GarageTuning
 
+_log = get_logger("garage")
 _POLL_INTERVAL_S = 0.5
 
 
@@ -49,11 +50,17 @@ class GarageOutcomeSink(Protocol):
         status: GarageActionStatus,
         source: OpenSource,
         normalized: str,
+        actor_id: int | None = None,
     ) -> None: ...
+
+    async def record_close(self, *, actor_id: int | None = None) -> None: ...
 
 
 class _NullOutcomeSink:
     async def record(self, **_: object) -> None:  # pragma: no cover
+        return None
+
+    async def record_close(self, **_: object) -> None:  # pragma: no cover
         return None
 
 
@@ -85,6 +92,7 @@ class GarageController:
         cooldown_key: str,
         recognition_id: int | None = None,
         normalized: str = "",
+        actor_id: int | None = None,
     ) -> GarageResult:
         """Open the door through the one serialized command path."""
         cd = await self._cooldown.acquire(cooldown_key, self._tuning.cooldown_ttl_s)
@@ -100,26 +108,33 @@ class GarageController:
             result = await self._issue_open(source)
             if result.status in (GarageActionStatus.SUCCESS, GarageActionStatus.IN_PROGRESS):
                 self._start_monitor(
-                    source=source, recognition_id=recognition_id, normalized=normalized
+                    source=source,
+                    recognition_id=recognition_id,
+                    normalized=normalized,
+                    actor_id=actor_id,
                 )
                 # Monitor will record the terminal outcome; don't double-record here.
                 return result
-            # The door was NOT opened (FAILED/ERROR/NOT_CONFIGURED). Release the
-            # cooldown so the outbox retry can genuinely re-command the door
-            # instead of being swallowed as a spurious COOLDOWN (v1-review C1/C10).
             await self._cooldown.release(cooldown_key)
             await self._sink.record(
                 recognition_id=recognition_id,
                 status=result.status,
                 source=source,
                 normalized=normalized,
+                actor_id=actor_id,
             )
             return result
 
-    async def manual_open(self, *, cooldown_key: str = "manual") -> GarageResult:
-        return await self.open(source=OpenSource.MANUAL, cooldown_key=cooldown_key)
+    async def manual_open(
+        self, *, cooldown_key: str = "manual", actor_id: int | None = None
+    ) -> GarageResult:
+        _log.info("garage_manual_open_requested")
+        return await self.open(
+            source=OpenSource.MANUAL, cooldown_key=cooldown_key, actor_id=actor_id
+        )
 
-    async def manual_close(self) -> GarageResult:
+    async def manual_close(self, *, actor_id: int | None = None) -> GarageResult:
+        _log.info("garage_manual_close_requested")
         async with self._lock:
             if not self._cover.is_configured:
                 return GarageResult(GarageActionStatus.NOT_CONFIGURED, "no device")
@@ -133,6 +148,7 @@ class GarageController:
                 door_commands.labels("manual", "failed").inc()
                 return GarageResult(GarageActionStatus.FAILED, "device unavailable")
             door_commands.labels("manual", "success").inc()
+            await self._sink.record_close(actor_id=actor_id)
             return GarageResult(GarageActionStatus.SUCCESS, "close commanded")
 
     async def get_status(self) -> CoverStatus:
@@ -190,19 +206,34 @@ class GarageController:
 
     # -- recovery monitor ---------------------------------------------------
     def _start_monitor(
-        self, *, source: OpenSource, recognition_id: int | None, normalized: str
+        self,
+        *,
+        source: OpenSource,
+        recognition_id: int | None,
+        normalized: str,
+        actor_id: int | None = None,
     ) -> None:
         # Replace any existing monitor — exactly one at a time.
         if self._monitor_task is not None and not self._monitor_task.done():
             self._monitor_task.cancel()
         self._monitor_task = asyncio.create_task(
-            self._monitor(source=source, recognition_id=recognition_id, normalized=normalized),
+            self._monitor(
+                source=source,
+                recognition_id=recognition_id,
+                normalized=normalized,
+                actor_id=actor_id,
+            ),
             name="garage-recovery-monitor",
         )
         self._monitor_task.add_done_callback(self._on_monitor_done)
 
     async def _monitor(
-        self, *, source: OpenSource, recognition_id: int | None, normalized: str
+        self,
+        *,
+        source: OpenSource,
+        recognition_id: int | None,
+        normalized: str,
+        actor_id: int | None = None,
     ) -> None:
         start = self._clock.now()
         attempts = 0
@@ -252,15 +283,14 @@ class GarageController:
                         break
                     last_change = self._clock.now()
                 await asyncio.sleep(_POLL_INTERVAL_S)
-            await self._emit(final, source, recognition_id, normalized)
+            await self._emit(final, source, recognition_id, normalized, actor_id)
             emitted = True
         except asyncio.CancelledError:
-            # Superseded by a newer open or cancelled on reload/shutdown: still
-            # record the best-known terminal outcome so the recognition/audit is
-            # never left dangling (v1-review C2). Shielded so the write survives.
             if not emitted:
                 with contextlib.suppress(Exception):
-                    await asyncio.shield(self._emit(final, source, recognition_id, normalized))
+                    await asyncio.shield(
+                        self._emit(final, source, recognition_id, normalized, actor_id)
+                    )
             raise
 
     async def _emit(
@@ -269,10 +299,15 @@ class GarageController:
         source: OpenSource,
         recognition_id: int | None,
         normalized: str,
+        actor_id: int | None = None,
     ) -> None:
         door_commands.labels(source.value, final.value).inc()
         await self._sink.record(
-            recognition_id=recognition_id, status=final, source=source, normalized=normalized
+            recognition_id=recognition_id,
+            status=final,
+            source=source,
+            normalized=normalized,
+            actor_id=actor_id,
         )
 
     def _on_monitor_done(self, task: asyncio.Task[None]) -> None:

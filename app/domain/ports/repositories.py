@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from app.domain.models.audit import AuditLog, NewAuditLog
 from app.domain.models.config import EsphomeConfig, FrigateConfig, MqttConfig
+from app.domain.models.passkey import NewPasskey, Passkey
 from app.domain.models.plate import NewPlate, Plate
 from app.domain.models.recognition import NewRecognition, PlateRecognition, Snapshot
 from app.domain.models.user import NewUser, User
@@ -121,3 +122,15 @@ class OutboxPort(Protocol):
     async def mark_done(self, entry_id: int) -> None: ...
 
     async def mark_failed(self, entry_id: int, *, dead_letter: bool = False) -> None: ...
+
+
+class PasskeyRepoPort(Protocol):
+    async def get_by_credential_id(self, credential_id: str) -> Passkey | None: ...
+
+    async def list_for_user(self, user_id: int) -> list[Passkey]: ...
+
+    async def create(self, data: NewPasskey) -> Passkey: ...
+
+    async def update_sign_count(self, credential_id: str, sign_count: int) -> None: ...
+
+    async def delete(self, passkey_id: int) -> None: ...

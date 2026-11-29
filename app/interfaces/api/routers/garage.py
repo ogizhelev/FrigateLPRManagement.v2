@@ -28,7 +28,7 @@ async def open_garage(
 ) -> GarageActionOut:
     await _debounce(container, "open")
     assert container.garage is not None
-    result = await container.garage.manual_open(cooldown_key="manual")
+    result = await container.garage.manual_open(cooldown_key="manual", actor_id=user.id)
     return GarageActionOut(status=result.status.value, detail=result.detail)
 
 
@@ -38,7 +38,7 @@ async def close_garage(
 ) -> GarageActionOut:
     await _debounce(container, "close")
     assert container.garage is not None
-    result = await container.garage.manual_close()
+    result = await container.garage.manual_close(actor_id=user.id)
     return GarageActionOut(status=result.status.value, detail=result.detail)
 
 

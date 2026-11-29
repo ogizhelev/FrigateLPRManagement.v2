@@ -53,4 +53,4 @@ up: ## Build + run the full stack in Docker
 	docker compose up --build -d
 
 down: ## Stop the stack
-	docker compose down
+	docker compose down && docker rmi frigatelprmanagementv2-app:latest

@@ -40,3 +40,4 @@ class CoverStatus:
     state: DoorState
     position: int | None
     device_name: str | None = None
+    connect_error: str | None = None

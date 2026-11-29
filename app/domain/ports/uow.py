@@ -13,6 +13,7 @@ from app.domain.ports.repositories import (
     AuditPort,
     ConfigRepoPort,
     OutboxPort,
+    PasskeyRepoPort,
     PlateRepoPort,
     RecognitionRepoPort,
     UserRepoPort,
@@ -26,6 +27,7 @@ class UnitOfWork(Protocol):
     users: UserRepoPort
     config: ConfigRepoPort
     outbox: OutboxPort
+    passkeys: PasskeyRepoPort
 
     async def __aenter__(self) -> UnitOfWork: ...
 

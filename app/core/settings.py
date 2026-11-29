@@ -38,6 +38,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        env_ignore_empty=True,
     )
 
     app_env: Literal["dev", "prod"] = "prod"
@@ -87,6 +88,14 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=list)
     host: str = "0.0.0.0"  # noqa: S104 - bound inside container network only
     port: int = 8000
+
+    # --- WebAuthn (passkeys) ----------------------------------------------
+    # rp_id must equal the hostname the app is served from (no port, no scheme).
+    # Set to "localhost" for local dev; your domain for production.
+    webauthn_rp_id: str = "localhost"
+    webauthn_rp_name: str = "LPR Manager"
+    # Full origin including scheme and port if non-standard.
+    webauthn_origin: str = "http://localhost:8000"
 
     # ----------------------------------------------------------------------
     @field_validator("cors_origins", mode="before")

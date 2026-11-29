@@ -191,7 +191,11 @@ async def _esphome_panel(container: Container) -> None:
         with ui.grid(columns=2).classes("w-full gap-4"):
             host = ui.input("Host", value=cfg.host)
             port = ui.number("Port", value=float(cfg.port), min=1, max=65535, step=1)
-        api_hint = "API Key (configured — blank to keep)" if cfg.api_key_configured else "API Key"
+        api_hint = (
+            "API Key (configured — leave blank to clear)"
+            if cfg.api_key_configured
+            else "API Key (leave blank if none)"
+        )
         api_key = ui.input(api_hint, password=True, password_toggle_button=True).classes("w-full")
         with ui.grid(columns=2).classes("w-full gap-4"):
             device_name = ui.input("Device Name", value=cfg.device_name)
@@ -206,12 +210,21 @@ async def _esphome_panel(container: Container) -> None:
         async def save_esphome() -> None:
             try:
                 raw_key = cover_key.value
+                # Blank field: if a key was previously stored, pass "" to clear it;
+                # if nothing was stored, pass None to leave the (empty) state alone.
+                new_api_key: str | None
+                if api_key.value:
+                    new_api_key = api_key.value
+                elif cfg.api_key_configured:
+                    new_api_key = ""  # explicit clear
+                else:
+                    new_api_key = None  # nothing to change
                 async with container.uow_factory() as uow:
                     await uow.config.set_esphome(
                         EsphomeConfig(
                             host=(host.value or "").strip(),
                             port=int(port.value or 6053),
-                            api_key=api_key.value or None,
+                            api_key=new_api_key,
                             device_name=(device_name.value or "").strip(),
                             cover_entity_key=int(raw_key) if raw_key is not None else None,
                         )
@@ -324,6 +337,84 @@ async def _users_panel(container: Container, actor: User) -> None:
     await refresh()
 
 
+async def _audit_panel(container: Container, actor: User) -> None:
+    logs_col = ui.column().classes("w-full gap-0")
+
+    async def _load() -> None:
+        async with container.uow_factory() as uow:
+            logs = await uow.audit.list_all(limit=200)
+        all_users = await container.users.list(actor, limit=500)
+        user_map = {u.id: u.email for u in all_users}
+
+        _action_colors = {
+            "garage": "orange",
+            "plate": "teal",
+            "user": "blue",
+            "config": "purple",
+            "retention": "grey",
+        }
+
+        def _action_color(action: str) -> str:
+            for prefix, color in _action_colors.items():
+                if action.startswith(prefix):
+                    return color
+            return "grey"
+
+        logs_col.clear()
+        with logs_col:
+            ui.label(f"{len(logs)} most recent entries (up to 200)").classes(
+                "text-sm text-gray-500 pb-2"
+            )
+            table = ui.table(
+                columns=[
+                    {
+                        "name": "time",
+                        "label": "Time",
+                        "field": "time",
+                        "sortable": True,
+                        "align": "left",
+                    },
+                    {"name": "actor", "label": "Actor", "field": "actor", "align": "left"},
+                    {"name": "action", "label": "Action", "field": "action", "align": "left"},
+                    {"name": "subject", "label": "Subject", "field": "subject", "align": "left"},
+                    {"name": "notes", "label": "Notes", "field": "notes", "align": "left"},
+                ],
+                rows=[
+                    {
+                        "id": log.id,
+                        "time": log.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                        "actor": (
+                            user_map.get(log.actor_id, f"#{log.actor_id}")
+                            if log.actor_id
+                            else "system"
+                        ),
+                        "action": log.action.value,
+                        "action_color": _action_color(log.action.value),
+                        "subject": log.plate_number
+                        or (f"recognition #{log.recognition_id}" if log.recognition_id else ""),
+                        "notes": log.notes or "",
+                    }
+                    for log in logs
+                ],
+                row_key="id",
+            ).classes("w-full text-sm")
+            table.add_slot(
+                "body-cell-action",
+                r"""
+                <q-td key="action" :props="props">
+                  <q-badge :color="props.row.action_color" class="text-xs">
+                    {{ props.row.action }}
+                  </q-badge>
+                </q-td>
+                """,
+            )
+
+    await _load()
+
+    with ui.row().classes("mt-2"):
+        ui.button("Refresh", on_click=_load).props("flat color=primary size=sm")
+
+
 # ---------------------------------------------------------------------------
 # Page registration
 # ---------------------------------------------------------------------------
@@ -343,6 +434,7 @@ def register_settings_page(layout_fn: Callable[[str, User], None]) -> None:
             tab_frigate = ui.tab("Frigate")
             tab_esphome = ui.tab("ESPHome")
             tab_users = ui.tab("Users")
+            tab_audit = ui.tab("Audit Log")
 
         with ui.tab_panels(tabs, value=tab_mqtt).classes("w-full"):
             with ui.tab_panel(tab_mqtt):
@@ -353,3 +445,5 @@ def register_settings_page(layout_fn: Callable[[str, User], None]) -> None:
                 await _esphome_panel(container)
             with ui.tab_panel(tab_users):
                 await _users_panel(container, user)
+            with ui.tab_panel(tab_audit):
+                await _audit_panel(container, user)

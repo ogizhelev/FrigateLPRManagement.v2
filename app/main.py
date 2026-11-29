@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from nicegui import app as nicegui_app
 from nicegui import ui
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -69,8 +71,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_exception_handlers(app)
     app.include_router(api_router)
 
+    _static = Path(__file__).parent / "interfaces" / "ui" / "static"
+    # Register icons with NiceGUI's own router so they're served at the right level.
+    # /favicon.ico must be registered before ui.run_with so it beats NiceGUI's default.
+    nicegui_app.add_static_file(
+        local_file=_static / "favicon.ico",
+        url_path="/favicon.ico",
+        strict=False,
+    )
+    nicegui_app.add_static_files("/static", str(_static))
+
     register_pages()
-    ui.run_with(app, storage_secret=settings.secret_key)
+    ui.run_with(app, storage_secret=settings.secret_key, title="LPR Manager")
     return app
 
 

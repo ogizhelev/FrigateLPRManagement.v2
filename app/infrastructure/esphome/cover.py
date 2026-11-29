@@ -37,10 +37,11 @@ class EsphomeCover:
         self._connected = False
         self._cover_key: int | None = config.cover_entity_key
         self._latest: CoverState | None = None
+        self._connect_error: str | None = None
 
     @property
     def is_configured(self) -> bool:
-        return bool(self._config.host and self._config.api_key)
+        return bool(self._config.host)
 
     async def connect(self) -> None:
         if not self.is_configured or self._connected:
@@ -64,10 +65,12 @@ class EsphomeCover:
             client.subscribe_states(self._on_state)
         except (APIConnectionError, TimeoutError, OSError) as exc:
             _log.warning("esphome_connect_failed", host=self._config.host, error=str(exc))
+            self._connect_error = str(exc)
             self._connected = False
             return
         self._client = client
         self._connected = True
+        self._connect_error = None
         _log.info("esphome_connected", host=self._config.host, cover_key=self._cover_key)
 
     def _on_state(self, state: EntityState) -> None:
@@ -119,6 +122,7 @@ class EsphomeCover:
             state=snap.state,
             position=snap.position,
             device_name=self._config.device_name or None,
+            connect_error=self._connect_error,
         )
 
     async def reload(self, config: EsphomeConfig) -> None:
@@ -126,6 +130,7 @@ class EsphomeCover:
         self._config = config
         self._cover_key = config.cover_entity_key
         self._latest = None
+        self._connect_error = None
         await self.connect()
 
     async def aclose(self) -> None:

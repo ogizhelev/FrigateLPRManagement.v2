@@ -25,6 +25,7 @@ from app.domain.services.garage_controller import GarageController
 from app.domain.services.ingest import IngestRecognition
 from app.domain.services.outbox_processor import OutboxProcessor
 from app.domain.services.outcome import RecognitionOutcomeSink
+from app.domain.services.passkey_service import PasskeyService
 from app.domain.services.plate_resolver import PlateResolver
 from app.domain.services.plate_service import PlateService
 from app.domain.services.recognition_recorder import RecognitionRecorder
@@ -126,6 +127,13 @@ class Container:
             clock=self.clock,
             retention_days=settings.retention_days,
         )
+        self.passkeys = PasskeyService(
+            uow_factory=self.uow_factory,
+            redis=self.redis,
+            rp_id=settings.webauthn_rp_id,
+            rp_name=settings.webauthn_rp_name,
+            origin=settings.webauthn_origin,
+        )
 
     # -- config accessors ---------------------------------------------------
     def _event_filter_policy(self) -> EventFilterPolicy:
@@ -225,6 +233,42 @@ class Container:
                 password=result.generated_password,
                 note="Change this on first login. Shown once.",
             )
+
+    # -- health checks (called by UI dashboard) ----------------------------
+    async def health_status(self) -> dict[str, str]:
+        """Return per-service status: 'ok' | 'error' | 'disabled'."""
+        from redis.exceptions import RedisError  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        status: dict[str, str] = {}
+
+        try:
+            async with self.engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            status["db"] = "ok"
+        except Exception:
+            status["db"] = "error"
+
+        try:
+            await self.redis.ping()
+            status["redis"] = "ok"
+        except (RedisError, OSError):
+            status["redis"] = "error"
+
+        if self.cover is not None and self.cover.is_configured:
+            snap = await self.cover.get_snapshot()
+            status["esphome"] = "ok" if snap.connected else "error"
+        else:
+            status["esphome"] = "disabled"
+
+        if not self._config.mqtt.enabled:
+            status["mqtt"] = "disabled"
+        elif self.mqtt_ingest is not None and self.mqtt_ingest.is_connected():
+            status["mqtt"] = "ok"
+        else:
+            status["mqtt"] = "error"
+
+        return status
 
     # -- reload hooks (called by admin config endpoints) --------------------
     async def reload_mqtt(self) -> None:

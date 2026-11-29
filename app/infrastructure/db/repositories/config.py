@@ -114,6 +114,10 @@ class SqlAlchemyConfigRepo:
         row.port = config.port
         row.device_name = config.device_name
         row.cover_entity_key = config.cover_entity_key
-        if config.api_key is not None:  # write-only: preserve when omitted
+        if config.api_key is None:
+            pass  # None = preserve existing value (field not touched)
+        elif config.api_key == "":
+            row.api_key_encrypted = None  # empty string = explicit clear
+        else:
             row.api_key_encrypted = self._box.encrypt(config.api_key)
         await self._s.flush()

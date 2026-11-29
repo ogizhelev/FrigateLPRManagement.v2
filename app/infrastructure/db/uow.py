@@ -14,6 +14,7 @@ from app.domain.ports.repositories import (
     AuditPort,
     ConfigRepoPort,
     OutboxPort,
+    PasskeyRepoPort,
     PlateRepoPort,
     RecognitionRepoPort,
     UserRepoPort,
@@ -22,6 +23,7 @@ from app.domain.ports.security import SecretBoxPort
 from app.infrastructure.db.repositories.audit import SqlAlchemyAuditRepo
 from app.infrastructure.db.repositories.config import SqlAlchemyConfigRepo
 from app.infrastructure.db.repositories.outbox import SqlAlchemyOutboxRepo
+from app.infrastructure.db.repositories.passkey import SqlAlchemyPasskeyRepo
 from app.infrastructure.db.repositories.plate import SqlAlchemyPlateRepo
 from app.infrastructure.db.repositories.recognition import SqlAlchemyRecognitionRepo
 from app.infrastructure.db.repositories.user import SqlAlchemyUserRepo
@@ -34,6 +36,7 @@ class SqlAlchemyUnitOfWork:
     users: UserRepoPort
     config: ConfigRepoPort
     outbox: OutboxPort
+    passkeys: PasskeyRepoPort
 
     def __init__(
         self,
@@ -53,6 +56,7 @@ class SqlAlchemyUnitOfWork:
         self.users = SqlAlchemyUserRepo(session)
         self.config = SqlAlchemyConfigRepo(session, self._box)
         self.outbox = SqlAlchemyOutboxRepo(session)
+        self.passkeys = SqlAlchemyPasskeyRepo(session)
         return self
 
     async def __aexit__(

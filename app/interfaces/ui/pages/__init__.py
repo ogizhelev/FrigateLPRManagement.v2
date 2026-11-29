@@ -8,6 +8,8 @@ they never import infrastructure.
 
 from __future__ import annotations
 
+import json
+
 from nicegui import app, ui
 
 from app.container import Container
@@ -16,6 +18,58 @@ from app.domain.models.user import User
 from app.domain.values.enums import Role
 from app.domain.values.results import AuthenticationError, DomainError
 from app.interfaces.ui.pages.settings import register_settings_page
+
+# ---------------------------------------------------------------------------
+# Self-contained WebAuthn IIFEs — split around the options JSON so callers
+# do:  _PASSKEY_REG_JS_BEFORE + options_json + _PASSKEY_REG_JS_AFTER
+# Using string concat (not f-strings) to avoid escaping every { and } in JS.
+# Using /[-]/ /[_]/ /[+]/ etc. in regexes to avoid Python backslash issues.
+# ---------------------------------------------------------------------------
+_PASSKEY_REG_JS_BEFORE = (
+    "(async function(){"
+    "var dec=function(s){var b=s.replace(/[-]/g,'+').replace(/[_]/g,'/');"
+    "var pad=b.length%4;"
+    "return Uint8Array.from(atob(pad?b+'===='.slice(0,4-pad):b),function(c){return c.charCodeAt(0);});};"
+    "var enc=function(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf)))"
+    ".replace(/[+]/g,'-').replace(/[/]/g,'_').replace(/[=]/g,'');};"
+    "try{var opts="
+)
+_PASSKEY_REG_JS_AFTER = (
+    ";opts.challenge=dec(opts.challenge);"
+    "opts.user.id=dec(opts.user.id);"
+    "if(opts.excludeCredentials)opts.excludeCredentials=opts.excludeCredentials.map("
+    "function(c){return Object.assign({},c,{id:dec(c.id)});});"
+    "var cred=await navigator.credentials.create({publicKey:opts});"
+    "return JSON.stringify({id:cred.id,rawId:enc(cred.rawId),type:cred.type,"
+    "response:{attestationObject:enc(cred.response.attestationObject),"
+    "clientDataJSON:enc(cred.response.clientDataJSON)}});"
+    "}catch(e){return JSON.stringify({error:e.message||String(e)});}"
+    "})()"
+)
+
+_PASSKEY_AUTH_JS_BEFORE = (
+    "(async function(){"
+    "var dec=function(s){var b=s.replace(/[-]/g,'+').replace(/[_]/g,'/');"
+    "var pad=b.length%4;"
+    "return Uint8Array.from(atob(pad?b+'===='.slice(0,4-pad):b),function(c){return c.charCodeAt(0);});};"
+    "var enc=function(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf)))"
+    ".replace(/[+]/g,'-').replace(/[/]/g,'_').replace(/[=]/g,'');};"
+    "try{var opts="
+)
+_PASSKEY_AUTH_JS_AFTER = (
+    ";opts.challenge=dec(opts.challenge);"
+    "if(opts.allowCredentials)opts.allowCredentials=opts.allowCredentials.map("
+    "function(c){return Object.assign({},c,{id:dec(c.id)});});"
+    "var cred=await navigator.credentials.get({publicKey:opts});"
+    "var uh=cred.response.userHandle;"
+    "return JSON.stringify({id:cred.id,rawId:enc(cred.rawId),type:cred.type,"
+    "response:{authenticatorData:enc(cred.response.authenticatorData),"
+    "clientDataJSON:enc(cred.response.clientDataJSON),"
+    "signature:enc(cred.response.signature),"
+    "userHandle:uh?enc(uh):null}});"
+    "}catch(e){return JSON.stringify({error:e.message||String(e)});}"
+    "})()"
+)
 
 
 def _container() -> Container:
@@ -71,6 +125,9 @@ def _layout(title: str, user: User) -> None:
                 ui.button("Settings", on_click=lambda: ui.navigate.to("/settings")).props(
                     "flat color=white"
                 )
+            ui.button("Account", on_click=lambda: ui.navigate.to("/account")).props(
+                "flat color=white"
+            )
             ui.button("Logout", on_click=_logout).props("flat color=white")
 
 
@@ -79,47 +136,167 @@ def _logout() -> None:
     ui.navigate.to("/login")
 
 
+class _LabelEditor:
+    """Chip-based editor for a plate's allowed_labels list."""
+
+    def __init__(self, initial: tuple[str, ...]) -> None:
+        self._labels: list[str] = list(initial)
+        with ui.column().classes("gap-2 w-full"):
+            self._chips_row = ui.row().classes("flex-wrap gap-1 min-h-8")
+            self._rebuild()
+            with ui.row().classes("items-center gap-2"):
+                self._inp = ui.input("Add label").props("dense outlined").classes("w-40")
+                ui.button(icon="add", on_click=self._add).props("flat dense color=primary size=sm")
+
+    def _rebuild(self) -> None:
+        self._chips_row.clear()
+        with self._chips_row:
+            for lbl in list(self._labels):
+                chip = ui.chip(lbl, icon="label").props("color=primary outline removable")
+                chip.on("remove", lambda _e, label=lbl: self._remove(label))
+
+    def _add(self) -> None:
+        val = (self._inp.value or "").strip()
+        if val and val not in self._labels:
+            self._labels.append(val)
+            self._rebuild()
+        self._inp.value = ""
+
+    def _remove(self, label: str) -> None:
+        if label in self._labels:
+            self._labels.remove(label)
+            self._rebuild()
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        return tuple(self._labels)
+
+
 def register_pages() -> None:
+    ui.add_head_html(
+        '<link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">'
+        '<link rel="icon" href="/favicon.ico" type="image/x-icon">'
+        '<link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192.png">'
+        '<link rel="icon" type="image/png" sizes="512x512" href="/static/icon-512.png">'
+        '<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">'
+    )
+
     @ui.page("/login")
     async def login_page() -> None:
         if await _current_user() is not None:
             ui.navigate.to("/")
             return
+        container = _container()
+
         with ui.card().classes("absolute-center w-96"):
             ui.label("Sign in").classes("text-xl font-bold")
-            email = ui.input("Email").classes("w-full")
-            password = ui.input("Password", password=True, password_toggle_button=True).classes(
-                "w-full"
+
+            # Shown while the passkey prompt is active; hidden once we know the outcome.
+            with ui.column().classes("items-center gap-3 w-full py-6") as _passkey_hint:
+                ui.spinner(size="lg")
+                ui.label("Checking for passkey…").classes("text-sm text-gray-400")
+
+            # Password form — hidden initially, revealed when passkey is unavailable.
+            with ui.column().classes("w-full gap-2") as _pw_form:
+                _pw_form.set_visibility(False)
+
+                email = ui.input("Email").classes("w-full")
+                password = ui.input(
+                    "Password", password=True, password_toggle_button=True
+                ).classes("w-full")
+
+                async def do_login() -> None:
+                    s = container.settings
+                    client_key = str(app.storage.browser.get("id", "ui"))
+                    allowed = await container.rate_limiter.allow(
+                        f"login:ui:{client_key}", s.rate_limit_login_per_minute, 60
+                    ) and await container.rate_limiter.allow(
+                        f"login:acct:{email.value.strip().lower()}",
+                        s.rate_limit_login_per_minute,
+                        60,
+                    )
+                    if not allowed:
+                        ui.notify("Too many login attempts — try again shortly", type="negative")
+                        return
+                    try:
+                        user = await container.auth.authenticate(email.value, password.value)
+                    except AuthenticationError:
+                        ui.notify("Invalid credentials", type="negative")
+                        return
+                    app.storage.user.update(
+                        {
+                            "uid": user.id,
+                            "role": user.role.value,
+                            "must_change": user.must_change_password,
+                        }
+                    )
+                    ui.navigate.to("/change-password" if user.must_change_password else "/")
+
+                email.on("keydown.enter", do_login)
+                password.on("keydown.enter", do_login)
+                ui.button("Sign in", on_click=do_login).classes("w-full")
+
+                with ui.row().classes("items-center w-full my-1"):
+                    ui.separator().classes("flex-1")
+                    ui.label("or").classes("mx-2 text-xs text-gray-400")
+                    ui.separator().classes("flex-1")
+
+                async def _retry_passkey() -> None:
+                    _pw_form.set_visibility(False)
+                    _passkey_hint.set_visibility(True)
+                    await _run_passkey_auth()
+
+                ui.button(
+                    "Sign in with Passkey",
+                    icon="fingerprint",
+                    on_click=_retry_passkey,
+                ).classes("w-full").props("outline color=primary")
+
+        def _show_pw_form() -> None:
+            _passkey_hint.set_visibility(False)
+            _pw_form.set_visibility(True)
+
+        async def _run_passkey_auth() -> None:
+            try:
+                options_json, session_key = await container.passkeys.begin_authentication()
+            except Exception:
+                _show_pw_form()
+                return
+            try:
+                raw = await ui.run_javascript(
+                    _PASSKEY_AUTH_JS_BEFORE + options_json + _PASSKEY_AUTH_JS_AFTER,
+                    timeout=60.0,
+                )
+            except TimeoutError:
+                _show_pw_form()
+                return
+            if raw is None:
+                _show_pw_form()
+                return
+            data = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(data, dict) or "error" in data:
+                # Cancelled or no credential — silent fallback, no error toast
+                _show_pw_form()
+                return
+            try:
+                user = await container.passkeys.complete_authentication(
+                    session_key, json.dumps(data)
+                )
+            except AuthenticationError:
+                ui.notify("Passkey authentication failed", type="negative")
+                _show_pw_form()
+                return
+            app.storage.user.update(
+                {
+                    "uid": user.id,
+                    "role": user.role.value,
+                    "must_change": user.must_change_password,
+                }
             )
+            ui.navigate.to("/change-password" if user.must_change_password else "/")
 
-            async def do_login() -> None:
-                container = _container()
-                # Rate-limit the UI login path too (v1-review C5) — per-browser + per-account.
-                s = container.settings
-                client_key = str(app.storage.browser.get("id", "ui"))
-                allowed = await container.rate_limiter.allow(
-                    f"login:ui:{client_key}", s.rate_limit_login_per_minute, 60
-                ) and await container.rate_limiter.allow(
-                    f"login:acct:{email.value.strip().lower()}", s.rate_limit_login_per_minute, 60
-                )
-                if not allowed:
-                    ui.notify("Too many login attempts — try again shortly", type="negative")
-                    return
-                try:
-                    user = await container.auth.authenticate(email.value, password.value)
-                except AuthenticationError:
-                    ui.notify("Invalid credentials", type="negative")
-                    return
-                app.storage.user.update(
-                    {
-                        "uid": user.id,
-                        "role": user.role.value,
-                        "must_change": user.must_change_password,
-                    }
-                )
-                ui.navigate.to("/change-password" if user.must_change_password else "/")
-
-            ui.button("Sign in", on_click=do_login).classes("w-full")
+        # Auto-attempt passkey on every page load.
+        await _run_passkey_auth()
 
     @ui.page("/change-password")
     async def change_password_page() -> None:
@@ -141,6 +318,7 @@ def register_pages() -> None:
                 ui.notify("Password updated", type="positive")
                 ui.navigate.to("/")
 
+            pw.on("keydown.enter", do_change)
             ui.button("Update", on_click=do_change).classes("w-full")
 
     @ui.page("/")
@@ -157,18 +335,45 @@ def register_pages() -> None:
 
                 async def refresh_status() -> None:
                     s = await container.garage.get_status()  # type: ignore[union-attr]
-                    status.text = (
-                        f"{s.state.value} ({s.position}%)" if s.configured else "not configured"
-                    )
+                    if not s.configured:
+                        status.text = "not configured"
+                    elif not s.connected:
+                        err = f": {s.connect_error}" if s.connect_error else ""
+                        status.text = f"disconnected{err}"
+                    else:
+                        pos = f" ({s.position}%)" if s.position is not None else ""
+                        status.text = f"{s.state.value}{pos}"
 
                 if user.role.satisfies(Role.OPERATOR):
-                    ui.button("Open", on_click=lambda: _garage_open(container)).props(
+                    ui.button("Open", on_click=lambda: _garage_open(container, user)).props(
                         "color=positive"
                     )
-                    ui.button("Close", on_click=lambda: _garage_close(container)).props(
+                    ui.button("Close", on_click=lambda: _garage_close(container, user)).props(
                         "color=negative"
                     )
                 ui.timer(3.0, refresh_status)
+
+            with ui.card():
+                ui.label("Services").classes("font-bold")
+                _status_colors = {"ok": "positive", "error": "negative", "disabled": "grey"}
+                _service_labels = {"db": "DB", "redis": "Redis", "mqtt": "MQTT", "esphome": "ESPHome"}
+                chips: dict[str, ui.badge] = {}
+                with ui.column().classes("gap-1"):
+                    for key, label in _service_labels.items():
+                        with ui.row().classes("items-center gap-2"):
+                            ui.label(label).classes("w-20 text-sm")
+                            chips[key] = ui.badge("…").props("color=grey")
+
+                async def refresh_health() -> None:
+                    h = await container.health_status()
+                    for svc, chip in chips.items():
+                        st = h.get(svc, "disabled")
+                        chip.text = st
+                        chip.props(f"color={_status_colors.get(st, 'grey')}")
+
+                ui.timer(30.0, refresh_health)
+                ui.button("Refresh", on_click=refresh_health).props("flat dense size=sm")
+
             with ui.card().classes("grow"):
                 ui.label("Recent recognitions").classes("font-bold")
                 recent = ui.column()
@@ -246,7 +451,8 @@ def register_pages() -> None:
                 apartment = ui.input("Apartment").classes("w-full")
                 building = ui.input("Building").classes("w-full")
                 new_enabled = ui.switch("Enabled", value=True)
-                labels = ui.input("Allowed labels (comma-separated)").classes("w-full")
+                ui.label("Allowed Labels").classes("text-sm text-gray-500")
+                add_label_editor = _LabelEditor(())
 
                 async def save() -> None:
                     try:
@@ -257,9 +463,7 @@ def register_pages() -> None:
                             apartment=apartment.value.strip() or None,
                             building=building.value.strip() or None,
                             enabled=bool(new_enabled.value),
-                            allowed_labels=tuple(
-                                x.strip() for x in labels.value.split(",") if x.strip()
-                            ),
+                            allowed_labels=add_label_editor.labels,
                         )
                     except DomainError as exc:
                         ui.notify(str(exc), type="negative")
@@ -290,10 +494,13 @@ def register_pages() -> None:
                     "w-full"
                 )
                 edit_enabled = ui.switch("Enabled", value=bool(row.get("enabled", True)))
-                edit_labels = ui.input(
-                    "Allowed labels (comma-separated)",
-                    value=str(row.get("allowed_labels", "")),
-                ).classes("w-full")
+                ui.label("Allowed Labels").classes("text-sm text-gray-500")
+                _existing_labels = tuple(
+                    x.strip()
+                    for x in str(row.get("allowed_labels", "")).split(",")
+                    if x.strip()
+                )
+                edit_label_editor = _LabelEditor(_existing_labels)
 
                 async def save_edit(pid: int = plate_id) -> None:
                     try:
@@ -306,9 +513,7 @@ def register_pages() -> None:
                                 apartment=edit_apt.value.strip() or None,
                                 building=edit_bldg.value.strip() or None,
                                 enabled=bool(edit_enabled.value),
-                                allowed_labels=tuple(
-                                    x.strip() for x in edit_labels.value.split(",") if x.strip()
-                                ),
+                                allowed_labels=edit_label_editor.labels,
                             ),
                         )
                     except DomainError as exc:
@@ -382,26 +587,114 @@ def register_pages() -> None:
 
         async def refresh() -> None:
             s = await container.garage.get_status()  # type: ignore[union-attr]
-            state.text = (
-                f"{s.state.value} · {s.position}%" if s.configured else "device not configured"
-            )
+            if not s.configured:
+                state.text = "device not configured"
+            elif not s.connected:
+                err = f": {s.connect_error}" if s.connect_error else ""
+                state.text = f"disconnected{err}"
+            else:
+                pos = f" · {s.position}%" if s.position is not None else ""
+                state.text = f"{s.state.value}{pos}"
 
         if user.role.satisfies(Role.OPERATOR):
             with ui.row():
-                ui.button("Open", on_click=lambda: _garage_open(container)).props("color=positive")
-                ui.button("Close", on_click=lambda: _garage_close(container)).props(
+                ui.button("Open", on_click=lambda: _garage_open(container, user)).props("color=positive")
+                ui.button("Close", on_click=lambda: _garage_close(container, user)).props(
                     "color=negative"
                 )
         ui.timer(2.0, refresh)
 
     register_settings_page(_layout)
 
+    @ui.page("/account")
+    async def account_page() -> None:
+        user = await _guard()
+        if user is None:
+            return
+        _layout("Account", user)
+        container = _container()
 
-async def _garage_open(container: Container) -> None:
-    result = await container.garage.manual_open()  # type: ignore[union-attr]
+        ui.label("Passkeys").classes("text-xl font-bold mt-4")
+        ui.label("Passkeys let you sign in without a password using Face ID, fingerprint, or a security key.").classes("text-sm text-gray-500 mb-2")
+
+        passkeys_col = ui.column().classes("w-full max-w-lg gap-2")
+
+        async def refresh_passkeys() -> None:
+            passkeys_col.clear()
+            keys = await container.passkeys.list_passkeys(user)
+            with passkeys_col:
+                if not keys:
+                    ui.label("No passkeys registered yet.").classes("text-sm text-gray-400 italic")
+                for pk in keys:
+                    with ui.card().classes("w-full"):  # noqa: SIM117
+                        with ui.row().classes("items-center justify-between w-full"):
+                            with ui.column().classes("gap-0"):
+                                ui.label(pk.device_name or "Unnamed device").classes("font-medium")
+                                ui.label(f"Added {pk.created_at:%Y-%m-%d}").classes("text-xs text-gray-400")
+
+                            async def _delete(pid: int = pk.id) -> None:
+                                try:
+                                    await container.passkeys.delete_passkey(user, pid)
+                                except Exception as exc:
+                                    ui.notify(str(exc), type="negative")
+                                    return
+                                ui.notify("Passkey removed", type="positive")
+                                await refresh_passkeys()
+
+                            ui.button(icon="delete", on_click=_delete).props("flat dense color=negative size=sm")
+
+        await refresh_passkeys()
+
+        ui.separator().classes("my-4 max-w-lg")
+
+        device_name_inp = ui.input("Device name (optional)", placeholder="e.g. MacBook Touch ID").classes("w-full max-w-lg")
+
+        async def do_register() -> None:
+            ui.notify("Starting passkey registration…", type="info", timeout=3000)
+            try:
+                options_json = await container.passkeys.begin_registration(user)
+            except Exception as exc:
+                ui.notify(f"Could not start registration: {exc}", type="negative", timeout=10000)
+                return
+            ui.notify("Waiting for authenticator (Touch ID / Face ID / key)…", type="ongoing", timeout=60000)
+            try:
+                raw = await ui.run_javascript(
+                    _PASSKEY_REG_JS_BEFORE + options_json + _PASSKEY_REG_JS_AFTER,
+                    timeout=60.0,
+                )
+            except TimeoutError:
+                ui.notify("Authenticator timed out — try again", type="negative")
+                return
+            if raw is None:
+                ui.notify("No response from browser — passkeys may not be supported here", type="negative", timeout=8000)
+                return
+            data = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(data, dict):
+                ui.notify(f"Unexpected response: {raw}", type="negative", timeout=8000)
+                return
+            if "error" in data:
+                ui.notify(data["error"], type="negative", timeout=8000)
+                return
+            response_json = json.dumps(data)
+            try:
+                await container.passkeys.complete_registration(
+                    user, response_json, device_name=device_name_inp.value.strip()
+                )
+            except Exception as exc:
+                ui.notify(str(exc), type="negative", timeout=8000)
+                return
+            device_name_inp.value = ""
+            ui.notify("Passkey registered!", type="positive")
+            await refresh_passkeys()
+
+        ui.button("Register new passkey", icon="fingerprint", on_click=do_register).props("color=primary").classes("max-w-lg")
+
+
+async def _garage_open(container: Container, user: User) -> None:
+    result = await container.garage.manual_open(actor_id=user.id)  # type: ignore[union-attr]
     ui.notify(f"Open: {result.status.value}", type="info")
 
 
-async def _garage_close(container: Container) -> None:
-    result = await container.garage.manual_close()  # type: ignore[union-attr]
+async def _garage_close(container: Container, user: User) -> None:
+    result = await container.garage.manual_close(actor_id=user.id)  # type: ignore[union-attr]
     ui.notify(f"Close: {result.status.value}", type="info")
