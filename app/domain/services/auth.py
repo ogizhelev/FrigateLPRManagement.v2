@@ -16,9 +16,10 @@ from app.core.security import (
     validate_password_strength,
     verify_password,
 )
+from app.domain.models.audit import NewAuditLog
 from app.domain.models.user import NewUser, User
 from app.domain.ports.uow import UnitOfWorkFactory
-from app.domain.values.enums import Role
+from app.domain.values.enums import AuditAction, Role
 from app.domain.values.results import AuthenticationError, EntityNotFound, PasswordPolicyViolation
 
 
@@ -39,9 +40,15 @@ class AuthService:
             reference = user.hashed_password if user else hash_password("invalid")
             ok = verify_password(reference, password)
             if user is None or not ok or not user.is_active:
+                await uow.audit.record(
+                    NewAuditLog(action=AuditAction.LOGIN_FAILURE, notes=email.strip().lower())
+                )
                 raise AuthenticationError("invalid credentials")
             if needs_rehash(user.hashed_password):
                 await uow.users.update(user.id, {"hashed_password": hash_password(password)})
+            await uow.audit.record(
+                NewAuditLog(action=AuditAction.LOGIN_SUCCESS, actor_id=user.id, notes=user.email)
+            )
             return user
 
     async def load_user(self, user_id: int) -> User | None:
@@ -61,6 +68,20 @@ class AuthService:
             await uow.users.update(
                 user_id,
                 {"hashed_password": hash_password(new_password), "must_change_password": False},
+            )
+            await uow.audit.record(
+                NewAuditLog(action=AuditAction.PASSWORD_CHANGED, actor_id=user_id, notes=user.email)
+            )
+
+    async def record_logout(self, user_id: int) -> None:
+        async with self._uow_factory() as uow:
+            user = await uow.users.get(user_id)
+            await uow.audit.record(
+                NewAuditLog(
+                    action=AuditAction.LOGOUT,
+                    actor_id=user_id,
+                    notes=user.email if user else None,
+                )
             )
 
     async def bootstrap_admin(self, email: str, password: str | None) -> BootstrapResult | None:

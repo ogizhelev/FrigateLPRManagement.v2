@@ -132,7 +132,11 @@ def _layout(title: str, user: User) -> None:
 
 
 def _logout() -> None:
+    uid = app.storage.user.get("uid")
     app.storage.user.clear()
+    if uid:
+        import asyncio  # noqa: PLC0415
+        asyncio.ensure_future(_container().auth.record_logout(int(uid)))
     ui.navigate.to("/login")
 
 

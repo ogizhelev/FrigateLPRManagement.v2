@@ -33,9 +33,11 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from app.domain.models.audit import NewAuditLog
 from app.domain.models.passkey import NewPasskey, Passkey
 from app.domain.models.user import User
 from app.domain.ports.uow import UnitOfWorkFactory
+from app.domain.values.enums import AuditAction
 from app.domain.values.results import AuthenticationError
 
 _REG_TTL = 300  # 5 minutes
@@ -133,6 +135,13 @@ class PasskeyService:
         )
         async with self._uow_factory() as uow:
             passkey = await uow.passkeys.create(new_key)
+            await uow.audit.record(
+                NewAuditLog(
+                    action=AuditAction.PASSKEY_REGISTERED,
+                    actor_id=user.id,
+                    notes=device_name or "",
+                )
+            )
         return passkey
 
     # -- authentication -----------------------------------------------------
@@ -192,6 +201,9 @@ class PasskeyService:
             await uow.passkeys.update_sign_count(
                 passkey.credential_id, verification.new_sign_count
             )
+            await uow.audit.record(
+                NewAuditLog(action=AuditAction.PASSKEY_LOGIN, actor_id=user.id, notes=user.email)
+            )
 
         return user
 
@@ -204,10 +216,17 @@ class PasskeyService:
     async def delete_passkey(self, user: User, passkey_id: int) -> None:
         async with self._uow_factory() as uow:
             keys = await uow.passkeys.list_for_user(user.id)
-            owned = any(k.id == passkey_id for k in keys)
-            if not owned:
+            target = next((k for k in keys if k.id == passkey_id), None)
+            if target is None:
                 raise AuthenticationError("passkey not found")
             await uow.passkeys.delete(passkey_id)
+            await uow.audit.record(
+                NewAuditLog(
+                    action=AuditAction.PASSKEY_DELETED,
+                    actor_id=user.id,
+                    notes=target.device_name or target.credential_id[:16],
+                )
+            )
 
     async def has_passkey(self, user: User) -> bool:
         async with self._uow_factory() as uow:

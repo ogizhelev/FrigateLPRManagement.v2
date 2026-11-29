@@ -8,9 +8,10 @@ from nicegui import app as nicegui_app
 from nicegui import ui
 
 from app.container import Container
+from app.domain.models.audit import NewAuditLog
 from app.domain.models.config import EsphomeConfig, FrigateConfig, MqttConfig
 from app.domain.models.user import User
-from app.domain.values.enums import Role
+from app.domain.values.enums import AuditAction, Role
 from app.domain.values.results import DomainError
 from app.domain.values.tuning import CameraFilter
 
@@ -75,7 +76,7 @@ class _CamRow:
 # ---------------------------------------------------------------------------
 
 
-async def _mqtt_panel(container: Container) -> None:
+async def _mqtt_panel(container: Container, actor: User) -> None:
     async with container.uow_factory() as uow:
         cfg = await uow.config.get_mqtt()
 
@@ -119,6 +120,10 @@ async def _mqtt_panel(container: Container) -> None:
                         )
                     )
                 await container.reload_mqtt()
+                async with container.uow_factory() as uow:
+                    await uow.audit.record(
+                        NewAuditLog(action=AuditAction.CONFIG_MQTT_UPDATED, actor_id=actor.id)
+                    )
                 ui.notify("MQTT config saved", type="positive")
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
@@ -126,7 +131,7 @@ async def _mqtt_panel(container: Container) -> None:
         ui.button("Save", on_click=save_mqtt).props("color=primary")
 
 
-async def _frigate_panel(container: Container) -> None:
+async def _frigate_panel(container: Container, actor: User) -> None:
     async with container.uow_factory() as uow:
         cfg = await uow.config.get_frigate()
 
@@ -176,6 +181,10 @@ async def _frigate_panel(container: Container) -> None:
                         )
                     )
                 await container.reload_frigate()
+                async with container.uow_factory() as uow:
+                    await uow.audit.record(
+                        NewAuditLog(action=AuditAction.CONFIG_FRIGATE_UPDATED, actor_id=actor.id)
+                    )
                 ui.notify("Frigate config saved", type="positive")
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
@@ -183,7 +192,7 @@ async def _frigate_panel(container: Container) -> None:
         ui.button("Save", on_click=save_frigate).props("color=primary")
 
 
-async def _esphome_panel(container: Container) -> None:
+async def _esphome_panel(container: Container, actor: User) -> None:
     async with container.uow_factory() as uow:
         cfg = await uow.config.get_esphome()
 
@@ -230,6 +239,10 @@ async def _esphome_panel(container: Container) -> None:
                         )
                     )
                 await container.reload_esphome()
+                async with container.uow_factory() as uow:
+                    await uow.audit.record(
+                        NewAuditLog(action=AuditAction.CONFIG_ESPHOME_UPDATED, actor_id=actor.id)
+                    )
                 ui.notify("ESPHome config saved", type="positive")
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
@@ -438,11 +451,11 @@ def register_settings_page(layout_fn: Callable[[str, User], None]) -> None:
 
         with ui.tab_panels(tabs, value=tab_mqtt).classes("w-full"):
             with ui.tab_panel(tab_mqtt):
-                await _mqtt_panel(container)
+                await _mqtt_panel(container, user)
             with ui.tab_panel(tab_frigate):
-                await _frigate_panel(container)
+                await _frigate_panel(container, user)
             with ui.tab_panel(tab_esphome):
-                await _esphome_panel(container)
+                await _esphome_panel(container, user)
             with ui.tab_panel(tab_users):
                 await _users_panel(container, user)
             with ui.tab_panel(tab_audit):

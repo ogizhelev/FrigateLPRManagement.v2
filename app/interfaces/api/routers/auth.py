@@ -40,8 +40,14 @@ async def login(
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(request: Request) -> None:
+async def logout(
+    request: Request,
+    container: Annotated[Container, Depends(get_container)],
+) -> None:
+    uid = request.session.get(SESSION_UID)
     request.session.clear()
+    if uid:
+        await container.auth.record_logout(int(uid))
 
 
 @router.get("/me", response_model=UserOut)

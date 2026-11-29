@@ -65,8 +65,18 @@ class AuditAction(StrEnum):
     USER_CREATED = "user_created"
     USER_UPDATED = "user_updated"
     USER_DELETED = "user_deleted"
-    CONFIG_UPDATED = "config_updated"
+    CONFIG_UPDATED = "config_updated"  # kept for backward-compat with existing rows
+    CONFIG_MQTT_UPDATED = "config_mqtt_updated"
+    CONFIG_FRIGATE_UPDATED = "config_frigate_updated"
+    CONFIG_ESPHOME_UPDATED = "config_esphome_updated"
     RETENTION_PURGE = "retention_purge"
+    LOGIN_SUCCESS = "login_success"
+    LOGIN_FAILURE = "login_failure"
+    LOGOUT = "logout"
+    PASSWORD_CHANGED = "password_changed"
+    PASSKEY_REGISTERED = "passkey_registered"
+    PASSKEY_DELETED = "passkey_deleted"
+    PASSKEY_LOGIN = "passkey_login"
 
     @classmethod
     def garage_actions(cls) -> tuple[AuditAction, ...]:
