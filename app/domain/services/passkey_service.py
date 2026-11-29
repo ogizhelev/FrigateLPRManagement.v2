@@ -57,7 +57,7 @@ class PasskeyService:
         self,
         *,
         uow_factory: UnitOfWorkFactory,
-        redis: Redis,  # type: ignore[type-arg]
+        redis: Redis,
         rp_id: str,
         rp_name: str,
         origin: str,
