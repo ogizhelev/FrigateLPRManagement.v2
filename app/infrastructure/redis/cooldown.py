@@ -32,3 +32,10 @@ class RedisCooldown:
                 return CooldownOutcome.DENIED_UNAVAILABLE
             return CooldownOutcome.ACQUIRED
         return CooldownOutcome.ACQUIRED if acquired else CooldownOutcome.BLOCKED
+
+    async def release(self, key: str) -> None:
+        """Best-effort release so a failed open doesn't block its own retry."""
+        try:
+            await self._r.delete(_PREFIX + key)
+        except RedisError as exc:
+            _log.warning("cooldown_release_failed", error=str(exc))

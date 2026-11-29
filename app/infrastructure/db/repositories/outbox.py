@@ -52,6 +52,9 @@ class SqlAlchemyOutboxRepo:
         return _to_entry(row)
 
     async def claim_pending(self, limit: int = 20) -> list[OutboxEntry]:
+        # Atomically move PENDING rows to CLAIMED and return them. A crash after
+        # this (before mark_done) leaves the row CLAIMED, so it is NOT re-opened
+        # on restart — fail-safe for a physical actuator (v1-review C3).
         stmt = (
             select(OutboxORM)
             .where(OutboxORM.status == OutboxStatus.PENDING.value)
@@ -59,7 +62,10 @@ class SqlAlchemyOutboxRepo:
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
-        rows = (await self._s.execute(stmt)).scalars().all()
+        rows = list((await self._s.execute(stmt)).scalars().all())
+        for row in rows:
+            row.status = OutboxStatus.CLAIMED.value
+        await self._s.flush()
         return [_to_entry(r) for r in rows]
 
     async def mark_done(self, entry_id: int) -> None:

@@ -62,18 +62,29 @@ class FrigateSnapshotProvider:
     async def fetch(self, camera: str, event_id: str) -> bytes | None:
         base_url = self._base_url_source()
         if base_url:
-            data = await self._fetch_http(base_url, camera)
+            # Event-correlated snapshot (v1-review C9/C11): ask Frigate for the
+            # image of THIS event, not the camera's latest frame, so a stale image
+            # from a different event can't attach to this recognition.
+            data = await self._fetch_http(base_url, event_id, camera)
             if data is not None:
                 return data
+        # MQTT fallback is camera-keyed and best-effort (short TTL bounds staleness).
         return self._cache.get(camera)
 
-    async def _fetch_http(self, base_url: str, camera: str) -> bytes | None:
-        url = f"{base_url.rstrip('/')}/api/{camera}/{self._label}/snapshot.jpg"
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                resp = await client.get(url)
-                resp.raise_for_status()
-                return resp.content
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
-            _log.warning("frigate_http_snapshot_failed", camera=camera, error=str(exc))
-            return None
+    async def _fetch_http(self, base_url: str, event_id: str, camera: str) -> bytes | None:
+        base = base_url.rstrip("/")
+        # Prefer the event endpoint; fall back to the per-camera object snapshot
+        # when the event id is a synthetic one (no real Frigate event).
+        urls = [
+            f"{base}/api/events/{event_id}/snapshot.jpg",
+            f"{base}/api/{camera}/{self._label}/snapshot.jpg",
+        ]
+        for url in urls:
+            try:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    resp = await client.get(url)
+                    resp.raise_for_status()
+                    return resp.content
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                _log.warning("frigate_http_snapshot_failed", url=url, error=str(exc))
+        return None

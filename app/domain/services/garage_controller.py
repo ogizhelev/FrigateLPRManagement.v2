@@ -104,6 +104,10 @@ class GarageController:
                 )
                 # Monitor will record the terminal outcome; don't double-record here.
                 return result
+            # The door was NOT opened (FAILED/ERROR/NOT_CONFIGURED). Release the
+            # cooldown so the outbox retry can genuinely re-command the door
+            # instead of being swallowed as a spurious COOLDOWN (v1-review C1/C10).
+            await self._cooldown.release(cooldown_key)
             await self._sink.record(
                 recognition_id=recognition_id,
                 status=result.status,
@@ -205,48 +209,67 @@ class GarageController:
         last_position: int | None = None
         last_change = start
         final = GarageActionStatus.PARTIAL
+        emitted = False
 
-        while True:
-            try:
-                snap = await self._cover.get_snapshot()
-            except DeviceUnavailable:
-                final = GarageActionStatus.ERROR
-                break
-
-            if snap.position != last_position:
-                last_position = snap.position
-                last_change = self._clock.now()
-            frozen = self._elapsed(last_change) >= self._tuning.stall_grace_s
-
-            ctx = RecoveryContext(
-                snapshot=snap,
-                attempts=attempts,
-                position_frozen=frozen,
-                elapsed_s=self._elapsed(start),
-            )
-            action = recovery.decide(ctx, self._tuning)
-
-            if action is RecoveryAction.DONE:
-                final = GarageActionStatus.SUCCESS
-                break
-            if action is RecoveryAction.ABORT:
-                final = (
-                    GarageActionStatus.SUCCESS
-                    if is_fully_open(snap, self._tuning)
-                    else GarageActionStatus.PARTIAL
-                )
-                break
-            if action is RecoveryAction.REOPEN:
-                attempts += 1
-                recovery_reopens.inc()
+        try:
+            while True:
                 try:
-                    await self._cover.open()
+                    snap = await self._cover.get_snapshot()
                 except DeviceUnavailable:
                     final = GarageActionStatus.ERROR
                     break
-                last_change = self._clock.now()
-            await asyncio.sleep(_POLL_INTERVAL_S)
 
+                if snap.position != last_position:
+                    last_position = snap.position
+                    last_change = self._clock.now()
+                frozen = self._elapsed(last_change) >= self._tuning.stall_grace_s
+
+                ctx = RecoveryContext(
+                    snapshot=snap,
+                    attempts=attempts,
+                    position_frozen=frozen,
+                    elapsed_s=self._elapsed(start),
+                )
+                action = recovery.decide(ctx, self._tuning)
+
+                if action is RecoveryAction.DONE:
+                    final = GarageActionStatus.SUCCESS
+                    break
+                if action is RecoveryAction.ABORT:
+                    final = (
+                        GarageActionStatus.SUCCESS
+                        if is_fully_open(snap, self._tuning)
+                        else GarageActionStatus.PARTIAL
+                    )
+                    break
+                if action is RecoveryAction.REOPEN:
+                    attempts += 1
+                    recovery_reopens.inc()
+                    try:
+                        await self._cover.open()
+                    except DeviceUnavailable:
+                        final = GarageActionStatus.ERROR
+                        break
+                    last_change = self._clock.now()
+                await asyncio.sleep(_POLL_INTERVAL_S)
+            await self._emit(final, source, recognition_id, normalized)
+            emitted = True
+        except asyncio.CancelledError:
+            # Superseded by a newer open or cancelled on reload/shutdown: still
+            # record the best-known terminal outcome so the recognition/audit is
+            # never left dangling (v1-review C2). Shielded so the write survives.
+            if not emitted:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(self._emit(final, source, recognition_id, normalized))
+            raise
+
+    async def _emit(
+        self,
+        final: GarageActionStatus,
+        source: OpenSource,
+        recognition_id: int | None,
+        normalized: str,
+    ) -> None:
         door_commands.labels(source.value, final.value).inc()
         await self._sink.record(
             recognition_id=recognition_id, status=final, source=source, normalized=normalized

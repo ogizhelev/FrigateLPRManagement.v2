@@ -34,6 +34,11 @@ class CooldownPort(Protocol):
 
     async def acquire(self, key: str, ttl_s: int) -> CooldownOutcome: ...
 
+    async def release(self, key: str) -> None:
+        """Release a cooldown acquired by this caller (e.g. the open failed, so
+        a retry must be able to re-command the door)."""
+        ...
+
 
 class RateLimiterPort(Protocol):
     """Login throttle + garage min-interval debounce."""

@@ -52,7 +52,12 @@ class MqttIngest:
         self._supervisor = supervisor
         self._cache = snapshot_cache
         self._reload = asyncio.Event()
+        self._connected = asyncio.Event()
         self._attempt = 0
+
+    def is_connected(self) -> bool:
+        """True while a broker connection is established (for /health/ready)."""
+        return self._connected.is_set()
 
     def request_reload(self) -> None:
         """Signal the consume loop to reconnect with fresh config/subscriptions."""
@@ -68,10 +73,12 @@ class MqttIngest:
             try:
                 await self._consume(config, stop)
             except aiomqtt.MqttError as exc:
+                self._connected.clear()
                 delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
                 self._attempt += 1
                 _log.warning("mqtt_connection_lost", error=str(exc), retry_in_s=delay)
                 await self._wait(stop, delay)
+        self._connected.clear()
         _log.info("mqtt_ingest_stopped")
 
     async def _consume(self, config: MqttConfig, stop: asyncio.Event) -> None:
@@ -96,6 +103,7 @@ class MqttIngest:
                 await client.subscribe(topic)
             connected_at = asyncio.get_running_loop().time()
             self._attempt = 0
+            self._connected.set()
             _log.info("mqtt_connected", host=config.host, topics=topics)
 
             messages = client.messages.__aiter__()

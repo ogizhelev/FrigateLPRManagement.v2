@@ -70,6 +70,10 @@ class AuthService:
             if not password:
                 generated = secrets.token_urlsafe(18)
                 password = generated
+            else:
+                # An operator-supplied bootstrap password must meet the policy,
+                # else refuse to boot (v1-review C6) — matching the secret validator.
+                validate_password_strength(password)
             user = await uow.users.create(
                 NewUser(
                     email=email.strip().lower(),

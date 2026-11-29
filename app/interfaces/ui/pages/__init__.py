@@ -86,8 +86,20 @@ def register_pages() -> None:
             )
 
             async def do_login() -> None:
+                container = _container()
+                # Rate-limit the UI login path too (v1-review C5) — per-browser + per-account.
+                s = container.settings
+                client_key = str(app.storage.browser.get("id", "ui"))
+                allowed = await container.rate_limiter.allow(
+                    f"login:ui:{client_key}", s.rate_limit_login_per_minute, 60
+                ) and await container.rate_limiter.allow(
+                    f"login:acct:{email.value.strip().lower()}", s.rate_limit_login_per_minute, 60
+                )
+                if not allowed:
+                    ui.notify("Too many login attempts — try again shortly", type="negative")
+                    return
                 try:
-                    user = await _container().auth.authenticate(email.value, password.value)
+                    user = await container.auth.authenticate(email.value, password.value)
                 except AuthenticationError:
                     ui.notify("Invalid credentials", type="negative")
                     return
@@ -142,10 +154,13 @@ def register_pages() -> None:
                         f"{s.state.value} ({s.position}%)" if s.configured else "not configured"
                     )
 
-                ui.button("Open", on_click=lambda: _garage_open(container)).props("color=positive")
-                ui.button("Close", on_click=lambda: _garage_close(container)).props(
-                    "color=negative"
-                )
+                if user.role.satisfies(Role.OPERATOR):
+                    ui.button("Open", on_click=lambda: _garage_open(container)).props(
+                        "color=positive"
+                    )
+                    ui.button("Close", on_click=lambda: _garage_close(container)).props(
+                        "color=negative"
+                    )
                 ui.timer(3.0, refresh_status)
             with ui.card().classes("grow"):
                 ui.label("Recent recognitions").classes("font-bold")

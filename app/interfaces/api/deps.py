@@ -23,6 +23,16 @@ from app.domain.values.results import (
 SESSION_UID = "uid"
 SESSION_MUST_CHANGE = "must_change"
 
+# Endpoints an authenticated user may still reach while a password change is
+# pending — everything else is blocked until they rotate (v1-review C7).
+_MUST_CHANGE_ALLOWED = frozenset(
+    {
+        "/api/v1/auth/change-password",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/me",
+    }
+)
+
 
 def get_container(request: Request) -> Container:
     return request.app.state.container  # type: ignore[no-any-return]
@@ -38,6 +48,8 @@ async def get_current_user(
     if user is None or not user.is_active:
         request.session.clear()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session invalid")
+    if user.must_change_password and request.url.path not in _MUST_CHANGE_ALLOWED:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "password change required")
     return user
 
 

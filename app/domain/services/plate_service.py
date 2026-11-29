@@ -78,6 +78,9 @@ class PlateService:
                     plate_number=plate.plate_number,
                 )
             )
+        # Clear any negative-cache entry so a freshly-added plate is recognised
+        # immediately instead of being masked for the negative TTL (v1-review C8).
+        await self._invalidate(data.normalized_plate_number)
         await self._reindex()
         return plate
 

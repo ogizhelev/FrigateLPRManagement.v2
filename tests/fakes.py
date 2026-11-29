@@ -57,6 +57,11 @@ class FakeCooldown:
             return CooldownOutcome.ACQUIRED
         return self.outcome
 
+    async def release(self, key: str) -> None:
+        self._seen.discard(key)
+        self.released = getattr(self, "released", [])
+        self.released.append(key)
+
 
 class FakeRateLimiter:
     def __init__(self, *, allowed: bool = True, interval_ok: bool = True) -> None:
@@ -453,7 +458,13 @@ class _FakeOutboxRepo:
         return entry
 
     async def claim_pending(self, limit: int = 20) -> list[OutboxEntry]:
-        return [e for e in self._db.outbox.values() if e.status is OutboxStatus.PENDING][:limit]
+        claimed: list[OutboxEntry] = []
+        for oid, e in list(self._db.outbox.items()):
+            if e.status is OutboxStatus.PENDING and len(claimed) < limit:
+                updated = replace(e, status=OutboxStatus.CLAIMED)
+                self._db.outbox[oid] = updated
+                claimed.append(updated)
+        return claimed
 
     async def mark_done(self, entry_id: int) -> None:
         entry = self._db.outbox[entry_id]

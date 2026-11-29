@@ -44,7 +44,9 @@ async def ready(container: Annotated[Container, Depends(get_container)]) -> Resp
     else:
         checks["esphome"] = True  # not configured yet => not a readiness failure
 
-    checks["mqtt"] = not container.config.mqtt.enabled or container.mqtt_ingest is not None
+    checks["mqtt"] = not container.config.mqtt.enabled or (
+        container.mqtt_ingest is not None and container.mqtt_ingest.is_connected()
+    )
 
     healthy = all(checks.values())
     return Response(

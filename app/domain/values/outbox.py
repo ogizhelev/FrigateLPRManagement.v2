@@ -11,6 +11,7 @@ from app.domain.values.enums import OpenSource
 
 class OutboxStatus(StrEnum):
     PENDING = "pending"
+    CLAIMED = "claimed"  # a worker is actuating; a crash leaves it here (fail-safe)
     DONE = "done"
     FAILED = "failed"
 
