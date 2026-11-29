@@ -4,6 +4,7 @@ the NiceGUI UI, and runs ingest + scheduler in-process (single-writer)."""
 from __future__ import annotations
 
 import contextlib
+import mimetypes
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -22,6 +23,14 @@ from app.interfaces.api.router import api_router
 from app.interfaces.ui.pages import register_pages
 
 _log = get_logger("main")
+
+# python:*-slim images ship without /etc/mime.types; register font types so
+# Starlette's FileResponse doesn't fall back to application/octet-stream, which
+# browsers reject as a font when X-Content-Type-Options: nosniff is set.
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("font/woff", ".woff")
+mimetypes.add_type("font/ttf", ".ttf")
+mimetypes.add_type("font/otf", ".otf")
 
 
 @contextlib.asynccontextmanager
