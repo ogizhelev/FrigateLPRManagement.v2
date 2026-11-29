@@ -152,6 +152,7 @@ class _LabelEditor:
             self._rebuild()
             with ui.row().classes("items-center gap-2"):
                 self._inp = ui.input("Add label").props("dense outlined").classes("w-40")
+                self._inp.on("keydown.enter", lambda _: self._add())
                 ui.button(icon="add", on_click=self._add).props("flat dense color=primary size=sm")
 
     def _rebuild(self) -> None:
