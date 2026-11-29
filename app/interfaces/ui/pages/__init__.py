@@ -136,6 +136,7 @@ def _logout() -> None:
     app.storage.user.clear()
     if uid:
         import asyncio  # noqa: PLC0415
+
         task = asyncio.create_task(_container().auth.record_logout(int(uid)))
         task.add_done_callback(lambda _: None)
     ui.navigate.to("/login")
@@ -206,9 +207,9 @@ def register_pages() -> None:
                 _pw_form.set_visibility(False)
 
                 email = ui.input("Email").classes("w-full")
-                password = ui.input(
-                    "Password", password=True, password_toggle_button=True
-                ).classes("w-full")
+                password = ui.input("Password", password=True, password_toggle_button=True).classes(
+                    "w-full"
+                )
 
                 async def do_login() -> None:
                     s = container.settings
@@ -361,7 +362,12 @@ def register_pages() -> None:
             with ui.card():
                 ui.label("Services").classes("font-bold")
                 _status_colors = {"ok": "positive", "error": "negative", "disabled": "grey"}
-                _service_labels = {"db": "DB", "redis": "Redis", "mqtt": "MQTT", "esphome": "ESPHome"}
+                _service_labels = {
+                    "db": "DB",
+                    "redis": "Redis",
+                    "mqtt": "MQTT",
+                    "esphome": "ESPHome",
+                }
                 chips: dict[str, ui.badge] = {}
                 with ui.column().classes("gap-1"):
                     for key, label in _service_labels.items():
@@ -501,9 +507,7 @@ def register_pages() -> None:
                 edit_enabled = ui.switch("Enabled", value=bool(row.get("enabled", True)))
                 ui.label("Allowed Labels").classes("text-sm text-gray-500")
                 _existing_labels = tuple(
-                    x.strip()
-                    for x in str(row.get("allowed_labels", "")).split(",")
-                    if x.strip()
+                    x.strip() for x in str(row.get("allowed_labels", "")).split(",") if x.strip()
                 )
                 edit_label_editor = _LabelEditor(_existing_labels)
 
@@ -603,7 +607,9 @@ def register_pages() -> None:
 
         if user.role.satisfies(Role.OPERATOR):
             with ui.row():
-                ui.button("Open", on_click=lambda: _garage_open(container, user)).props("color=positive")
+                ui.button("Open", on_click=lambda: _garage_open(container, user)).props(
+                    "color=positive"
+                )
                 ui.button("Close", on_click=lambda: _garage_close(container, user)).props(
                     "color=negative"
                 )
@@ -620,7 +626,9 @@ def register_pages() -> None:
         container = _container()
 
         ui.label("Passkeys").classes("text-xl font-bold mt-4")
-        ui.label("Passkeys let you sign in without a password using Face ID, fingerprint, or a security key.").classes("text-sm text-gray-500 mb-2")
+        ui.label(
+            "Passkeys let you sign in without a password using Face ID, fingerprint, or a security key."
+        ).classes("text-sm text-gray-500 mb-2")
 
         passkeys_col = ui.column().classes("w-full max-w-lg gap-2")
 
@@ -635,7 +643,9 @@ def register_pages() -> None:
                         with ui.row().classes("items-center justify-between w-full"):
                             with ui.column().classes("gap-0"):
                                 ui.label(pk.device_name or "Unnamed device").classes("font-medium")
-                                ui.label(f"Added {pk.created_at:%Y-%m-%d}").classes("text-xs text-gray-400")
+                                ui.label(f"Added {pk.created_at:%Y-%m-%d}").classes(
+                                    "text-xs text-gray-400"
+                                )
 
                             async def _delete(pid: int = pk.id) -> None:
                                 try:
@@ -646,13 +656,17 @@ def register_pages() -> None:
                                 ui.notify("Passkey removed", type="positive")
                                 await refresh_passkeys()
 
-                            ui.button(icon="delete", on_click=_delete).props("flat dense color=negative size=sm")
+                            ui.button(icon="delete", on_click=_delete).props(
+                                "flat dense color=negative size=sm"
+                            )
 
         await refresh_passkeys()
 
         ui.separator().classes("my-4 max-w-lg")
 
-        device_name_inp = ui.input("Device name (optional)", placeholder="e.g. MacBook Touch ID").classes("w-full max-w-lg")
+        device_name_inp = ui.input(
+            "Device name (optional)", placeholder="e.g. MacBook Touch ID"
+        ).classes("w-full max-w-lg")
 
         async def do_register() -> None:
             ui.notify("Starting passkey registration…", type="info", timeout=3000)
@@ -661,7 +675,11 @@ def register_pages() -> None:
             except Exception as exc:
                 ui.notify(f"Could not start registration: {exc}", type="negative", timeout=10000)
                 return
-            ui.notify("Waiting for authenticator (Touch ID / Face ID / key)…", type="ongoing", timeout=60000)
+            ui.notify(
+                "Waiting for authenticator (Touch ID / Face ID / key)…",
+                type="ongoing",
+                timeout=60000,
+            )
             try:
                 raw = await ui.run_javascript(
                     _PASSKEY_REG_JS_BEFORE + options_json + _PASSKEY_REG_JS_AFTER,
@@ -671,7 +689,11 @@ def register_pages() -> None:
                 ui.notify("Authenticator timed out — try again", type="negative")
                 return
             if raw is None:
-                ui.notify("No response from browser — passkeys may not be supported here", type="negative", timeout=8000)
+                ui.notify(
+                    "No response from browser — passkeys may not be supported here",
+                    type="negative",
+                    timeout=8000,
+                )
                 return
             data = json.loads(raw) if isinstance(raw, str) else raw
             if not isinstance(data, dict):
@@ -692,7 +714,9 @@ def register_pages() -> None:
             ui.notify("Passkey registered!", type="positive")
             await refresh_passkeys()
 
-        ui.button("Register new passkey", icon="fingerprint", on_click=do_register).props("color=primary").classes("max-w-lg")
+        ui.button("Register new passkey", icon="fingerprint", on_click=do_register).props(
+            "color=primary"
+        ).classes("max-w-lg")
 
 
 async def _garage_open(container: Container, user: User) -> None:

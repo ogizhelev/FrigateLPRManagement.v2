@@ -21,9 +21,7 @@ class SqlAlchemyPasskeyRepo:
 
     async def list_for_user(self, user_id: int) -> list[Passkey]:
         stmt = (
-            select(PasskeyORM)
-            .where(PasskeyORM.user_id == user_id)
-            .order_by(PasskeyORM.created_at)
+            select(PasskeyORM).where(PasskeyORM.user_id == user_id).order_by(PasskeyORM.created_at)
         )
         rows = (await self._s.execute(stmt)).scalars().all()
         return [passkey_to_domain(r) for r in rows]

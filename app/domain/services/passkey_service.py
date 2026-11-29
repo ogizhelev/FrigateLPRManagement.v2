@@ -76,9 +76,7 @@ class PasskeyService:
             existing = await uow.passkeys.list_for_user(user.id)
 
         exclude = [
-            PublicKeyCredentialDescriptor(
-                id=base64.urlsafe_b64decode(p.credential_id + "==")
-            )
+            PublicKeyCredentialDescriptor(id=base64.urlsafe_b64decode(p.credential_id + "=="))
             for p in existing
         ]
 
@@ -119,12 +117,10 @@ class PasskeyService:
             expected_origin=self._origin,
         )
 
-        credential_id = base64.urlsafe_b64encode(
-            verification.credential_id
-        ).decode().rstrip("=")
-        public_key = base64.urlsafe_b64encode(
-            verification.credential_public_key
-        ).decode().rstrip("=")
+        credential_id = base64.urlsafe_b64encode(verification.credential_id).decode().rstrip("=")
+        public_key = (
+            base64.urlsafe_b64encode(verification.credential_public_key).decode().rstrip("=")
+        )
 
         new_key = NewPasskey(
             user_id=user.id,
@@ -157,9 +153,7 @@ class PasskeyService:
         await self._redis.setex(_auth_key(session_key), _AUTH_TTL, challenge)
         return options_to_json(opts), session_key
 
-    async def complete_authentication(
-        self, session_key: str, response_json: str
-    ) -> User:
+    async def complete_authentication(self, session_key: str, response_json: str) -> User:
         raw = await self._redis.get(_auth_key(session_key))
         if raw is None:
             raise AuthenticationError("authentication challenge expired or not started")
@@ -185,9 +179,7 @@ class PasskeyService:
                 raise AuthenticationError("user not found or inactive")
 
             padding = (4 - len(passkey.public_key) % 4) % 4
-            public_key_bytes = base64.urlsafe_b64decode(
-                passkey.public_key + "=" * padding
-            )
+            public_key_bytes = base64.urlsafe_b64decode(passkey.public_key + "=" * padding)
 
             verification = verify_authentication_response(
                 credential=resp,
@@ -198,9 +190,7 @@ class PasskeyService:
                 credential_current_sign_count=passkey.sign_count,
             )
 
-            await uow.passkeys.update_sign_count(
-                passkey.credential_id, verification.new_sign_count
-            )
+            await uow.passkeys.update_sign_count(passkey.credential_id, verification.new_sign_count)
             await uow.audit.record(
                 NewAuditLog(action=AuditAction.PASSKEY_LOGIN, actor_id=user.id, notes=user.email)
             )
