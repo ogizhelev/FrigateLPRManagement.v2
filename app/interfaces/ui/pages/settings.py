@@ -119,11 +119,10 @@ async def _mqtt_panel(container: Container, actor: User) -> None:
                             tls_insecure=bool(tls_insecure.value),
                         )
                     )
-                await container.reload_mqtt()
-                async with container.uow_factory() as uow:
                     await uow.audit.record(
                         NewAuditLog(action=AuditAction.CONFIG_MQTT_UPDATED, actor_id=actor.id)
                     )
+                await container.reload_mqtt()
                 ui.notify("MQTT config saved", type="positive")
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
@@ -180,11 +179,10 @@ async def _frigate_panel(container: Container, actor: User) -> None:
                             global_min_score=float(global_score.value or 0.0),
                         )
                     )
-                await container.reload_frigate()
-                async with container.uow_factory() as uow:
                     await uow.audit.record(
                         NewAuditLog(action=AuditAction.CONFIG_FRIGATE_UPDATED, actor_id=actor.id)
                     )
+                await container.reload_frigate()
                 ui.notify("Frigate config saved", type="positive")
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
@@ -238,11 +236,10 @@ async def _esphome_panel(container: Container, actor: User) -> None:
                             cover_entity_key=int(raw_key) if raw_key is not None else None,
                         )
                     )
-                await container.reload_esphome()
-                async with container.uow_factory() as uow:
                     await uow.audit.record(
                         NewAuditLog(action=AuditAction.CONFIG_ESPHOME_UPDATED, actor_id=actor.id)
                     )
+                await container.reload_esphome()
                 ui.notify("ESPHome config saved", type="positive")
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
