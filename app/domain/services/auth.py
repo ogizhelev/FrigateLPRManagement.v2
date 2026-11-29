@@ -10,6 +10,7 @@ import secrets
 from dataclasses import dataclass
 
 from app.core.security import (
+    WeakPasswordError,
     hash_password,
     needs_rehash,
     validate_password_strength,
@@ -18,7 +19,7 @@ from app.core.security import (
 from app.domain.models.user import NewUser, User
 from app.domain.ports.uow import UnitOfWorkFactory
 from app.domain.values.enums import Role
-from app.domain.values.results import AuthenticationError, EntityNotFound
+from app.domain.values.results import AuthenticationError, EntityNotFound, PasswordPolicyViolation
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +50,10 @@ class AuthService:
             return await uow.users.get(user_id)
 
     async def change_password(self, user_id: int, new_password: str) -> None:
-        validate_password_strength(new_password)
+        try:
+            validate_password_strength(new_password)
+        except WeakPasswordError as exc:
+            raise PasswordPolicyViolation(str(exc)) from exc
         async with self._uow_factory() as uow:
             user = await uow.users.get(user_id)
             if user is None:
@@ -73,7 +77,10 @@ class AuthService:
             else:
                 # An operator-supplied bootstrap password must meet the policy,
                 # else refuse to boot (v1-review C6) — matching the secret validator.
-                validate_password_strength(password)
+                try:
+                    validate_password_strength(password)
+                except WeakPasswordError as exc:
+                    raise PasswordPolicyViolation(str(exc)) from exc
             user = await uow.users.create(
                 NewUser(
                     email=email.strip().lower(),

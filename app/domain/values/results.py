@@ -69,6 +69,10 @@ class ProtectedAdminError(DomainError):
     """Refused: would remove/demote the last protected admin."""
 
 
+class PasswordPolicyViolation(DomainError):
+    """A password failed the strength or policy check."""
+
+
 # ---------------------------------------------------------------------------
 # Cooldown outcome (fail-closed by default — v1 C3)
 # ---------------------------------------------------------------------------

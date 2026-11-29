@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from tests.fakes import FakeUnitOfWorkFactory
 
-from app.core.security import WeakPasswordError, hash_password, verify_password
+from app.core.security import hash_password, verify_password
 from app.domain.models.user import NewUser
 from app.domain.services.auth import AuthService
 from app.domain.values.enums import Role
-from app.domain.values.results import AuthenticationError
+from app.domain.values.results import AuthenticationError, PasswordPolicyViolation
 
 
 async def _seed_user(
@@ -131,7 +131,7 @@ async def test_change_password_rejects_weak_password(
     user_id = await _seed_user(uow_factory, email="user@example.com", password="original-password")
     service = AuthService(uow_factory=uow_factory)
 
-    with pytest.raises(WeakPasswordError):
+    with pytest.raises(PasswordPolicyViolation):
         await service.change_password(user_id, "short")
 
     # The original hash must be untouched after a rejected change.

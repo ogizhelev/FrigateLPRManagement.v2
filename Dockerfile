@@ -39,7 +39,7 @@ RUN groupadd --system app && useradd --system --gid app --home /app app
 WORKDIR /app
 COPY --from=builder --chown=app:app /app /app
 COPY --chown=app:app docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /data/snapshots && chown -R app:app /data
+RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /data/snapshots && chown -R app:app /data /app
 
 USER app
 EXPOSE 8000
