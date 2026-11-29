@@ -14,6 +14,7 @@ from app.container import Container
 from app.domain.models.user import User
 from app.domain.values.enums import Role
 from app.domain.values.results import AuthenticationError, DomainError
+from app.interfaces.ui.pages.settings import register_settings_page
 
 
 def _container() -> Container:
@@ -285,15 +286,7 @@ def register_pages() -> None:
                 )
         ui.timer(2.0, refresh)
 
-    @ui.page("/settings")
-    async def settings_page() -> None:
-        user = await _guard(Role.ADMIN)
-        if user is None:
-            return
-        _layout("Settings", user)
-        ui.label("Integration settings are managed via the API at /api/v1/config.")
-        ui.label("MQTT, Frigate and ESPHome connection settings + users.")
-        ui.link("API docs", "/api/docs")
+    register_settings_page(_layout)
 
 
 async def _garage_open(container: Container) -> None:

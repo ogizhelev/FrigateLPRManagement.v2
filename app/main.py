@@ -38,7 +38,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(debug=settings.is_dev)
 
-    app = FastAPI(title="FrigateLPRManagement v2", lifespan=lifespan, docs_url="/api/docs")
+    app = FastAPI(
+        title="FrigateLPRManagement v2",
+        lifespan=lifespan,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+    )
     app.state.settings = settings
 
     app.add_middleware(SecurityHeadersMiddleware)
