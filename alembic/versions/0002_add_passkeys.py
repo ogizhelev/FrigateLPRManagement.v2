@@ -19,6 +19,11 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # 0001_baseline uses Base.metadata.create_all(), which includes PasskeyORM on
+    # fresh installs, so the table may already exist. Skip gracefully if so.
+    bind = op.get_bind()
+    if sa.inspect(bind).has_table("passkeys"):
+        return
     op.create_table(
         "passkeys",
         sa.Column("id", sa.Integer(), nullable=False),
