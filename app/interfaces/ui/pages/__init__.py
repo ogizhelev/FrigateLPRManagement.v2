@@ -143,17 +143,29 @@ def _logout() -> None:
 
 
 class _LabelEditor:
-    """Chip-based editor for a plate's allowed_labels list."""
+    """Inline chip tag-input: chips and text field share one bordered container."""
 
     def __init__(self, initial: tuple[str, ...]) -> None:
         self._labels: list[str] = list(initial)
-        with ui.column().classes("gap-2 w-full"):
-            self._chips_row = ui.row().classes("flex-wrap gap-1 min-h-8")
+        with ui.element("div").classes(
+            "flex flex-wrap items-center gap-1 px-3 py-2 rounded border border-gray-400 "
+            "min-h-12 w-full cursor-text transition-all "
+            "focus-within:ring-2 focus-within:ring-[var(--q-primary)] "
+            "focus-within:border-[var(--q-primary)]"
+        ):
+            # display:contents makes chips direct flex children so they wrap inline
+            self._chips_row = ui.element("div").classes("contents")
             self._rebuild()
-            with ui.row().classes("items-center gap-2"):
-                self._inp = ui.input("Add label").props("dense outlined").classes("w-40")
-                self._inp.on("keydown.enter", lambda _: self._add())
-                ui.button(icon="add", on_click=self._add).props("flat dense color=primary size=sm")
+            self._inp = (
+                ui.input(placeholder="Add label…")
+                .props("dense borderless hide-bottom-space")
+                .classes("flex-1 min-w-28")
+            )
+            self._inp.on("keydown.enter", lambda _: self._add())
+            with self._inp.add_slot("append"):
+                ui.button(icon="add", on_click=self._add).props(
+                    "round dense flat color=primary size=xs"
+                )
 
     def _rebuild(self) -> None:
         self._chips_row.clear()
