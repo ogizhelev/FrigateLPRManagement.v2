@@ -11,6 +11,7 @@ from __future__ import annotations
 from nicegui import app, ui
 
 from app.container import Container
+from app.domain.models.plate import PlateUpdate
 from app.domain.models.user import User
 from app.domain.values.enums import Role
 from app.domain.values.results import AuthenticationError, DomainError
@@ -193,13 +194,33 @@ def register_pages() -> None:
         container = _container()
         table = ui.table(
             columns=[
-                {"name": "plate", "label": "Plate", "field": "plate_number"},
-                {"name": "owner", "label": "Owner", "field": "owner_name"},
-                {"name": "enabled", "label": "Enabled", "field": "enabled"},
+                {
+                    "name": "plate_number",
+                    "label": "Plate",
+                    "field": "plate_number",
+                    "sortable": True,
+                },
+                {"name": "owner_name", "label": "Owner", "field": "owner_name", "sortable": True},
+                {"name": "enabled", "label": "Enabled", "field": "enabled", "sortable": True},
+                {"name": "actions", "label": "", "field": "actions", "align": "right"},
             ],
             rows=[],
             row_key="id",
         ).classes("w-full")
+
+        # Render edit/delete buttons in each row via a Quasar slot.
+        if user.role.satisfies(Role.OPERATOR):
+            table.add_slot(
+                "body-cell-actions",
+                r"""
+                <q-td key="actions" :props="props">
+                  <q-btn icon="edit" flat dense size="sm"
+                         @click="$parent.$emit('edit', props.row)" />
+                  <q-btn icon="delete" flat dense size="sm" color="negative"
+                         @click="$parent.$emit('delete', props.row)" />
+                </q-td>
+                """,
+            )
 
         async def refresh() -> None:
             plates = await container.plates.list(user, limit=200)
@@ -208,17 +229,24 @@ def register_pages() -> None:
                     "id": p.id,
                     "plate_number": p.plate_number,
                     "owner_name": p.owner_name,
+                    "apartment": p.apartment or "",
+                    "building": p.building or "",
                     "enabled": p.enabled,
+                    "allowed_labels": ", ".join(p.allowed_labels),
                 }
                 for p in plates
             ]
             table.update()
 
         async def add_plate() -> None:
-            with ui.dialog() as dialog, ui.card():
-                number = ui.input("Plate number")
-                owner = ui.input("Owner name")
-                labels = ui.input("Allowed labels (comma-separated)")
+            with ui.dialog() as dialog, ui.card().classes("w-96 gap-4"):
+                ui.label("Add Plate").classes("text-lg font-bold")
+                number = ui.input("Plate number").classes("w-full")
+                owner = ui.input("Owner name").classes("w-full")
+                apartment = ui.input("Apartment").classes("w-full")
+                building = ui.input("Building").classes("w-full")
+                new_enabled = ui.switch("Enabled", value=True)
+                labels = ui.input("Allowed labels (comma-separated)").classes("w-full")
 
                 async def save() -> None:
                     try:
@@ -226,6 +254,9 @@ def register_pages() -> None:
                             user,
                             plate_number=number.value,
                             owner_name=owner.value,
+                            apartment=apartment.value.strip() or None,
+                            building=building.value.strip() or None,
+                            enabled=bool(new_enabled.value),
                             allowed_labels=tuple(
                                 x.strip() for x in labels.value.split(",") if x.strip()
                             ),
@@ -236,10 +267,87 @@ def register_pages() -> None:
                     dialog.close()
                     await refresh()
 
-                ui.button("Save", on_click=save)
+                with ui.row().classes("justify-end w-full"):
+                    ui.button("Cancel", on_click=dialog.close).props("flat")
+                    ui.button("Save", on_click=save).props("color=primary")
+            dialog.open()
+
+        async def handle_edit(e: object) -> None:
+            row: dict[str, object] = getattr(e, "args", {})
+            plate_id = int(str(row.get("id", 0)))
+            with ui.dialog() as dialog, ui.card().classes("w-96 gap-4"):
+                ui.label("Edit Plate").classes("text-lg font-bold")
+                edit_number = ui.input(
+                    "Plate number", value=str(row.get("plate_number", ""))
+                ).classes("w-full")
+                edit_owner = ui.input("Owner name", value=str(row.get("owner_name", ""))).classes(
+                    "w-full"
+                )
+                edit_apt = ui.input("Apartment", value=str(row.get("apartment", ""))).classes(
+                    "w-full"
+                )
+                edit_bldg = ui.input("Building", value=str(row.get("building", ""))).classes(
+                    "w-full"
+                )
+                edit_enabled = ui.switch("Enabled", value=bool(row.get("enabled", True)))
+                edit_labels = ui.input(
+                    "Allowed labels (comma-separated)",
+                    value=str(row.get("allowed_labels", "")),
+                ).classes("w-full")
+
+                async def save_edit(pid: int = plate_id) -> None:
+                    try:
+                        await container.plates.update(
+                            user,
+                            pid,
+                            PlateUpdate(
+                                plate_number=edit_number.value.strip() or None,
+                                owner_name=edit_owner.value.strip(),
+                                apartment=edit_apt.value.strip() or None,
+                                building=edit_bldg.value.strip() or None,
+                                enabled=bool(edit_enabled.value),
+                                allowed_labels=tuple(
+                                    x.strip() for x in edit_labels.value.split(",") if x.strip()
+                                ),
+                            ),
+                        )
+                    except DomainError as exc:
+                        ui.notify(str(exc), type="negative")
+                        return
+                    dialog.close()
+                    await refresh()
+
+                with ui.row().classes("justify-end w-full"):
+                    ui.button("Cancel", on_click=dialog.close).props("flat")
+                    ui.button("Save", on_click=save_edit).props("color=primary")
+            dialog.open()
+
+        async def handle_delete(e: object) -> None:
+            row: dict[str, object] = getattr(e, "args", {})
+            plate_id = int(str(row.get("id", 0)))
+            plate_number = str(row.get("plate_number", ""))
+            with ui.dialog() as dialog, ui.card().classes("gap-4"):
+                ui.label(f'Delete "{plate_number}"?').classes("font-bold")
+                ui.label("This cannot be undone.").classes("text-sm text-gray-500")
+
+                async def confirm_delete(pid: int = plate_id) -> None:
+                    try:
+                        await container.plates.delete(user, pid)
+                    except DomainError as exc:
+                        ui.notify(str(exc), type="negative")
+                        dialog.close()
+                        return
+                    dialog.close()
+                    await refresh()
+
+                with ui.row().classes("justify-end w-full"):
+                    ui.button("Cancel", on_click=dialog.close).props("flat")
+                    ui.button("Delete", on_click=confirm_delete).props("color=negative")
             dialog.open()
 
         if user.role.satisfies(Role.OPERATOR):
+            table.on("edit", handle_edit)
+            table.on("delete", handle_delete)
             ui.button("Add plate", on_click=add_plate).props("color=primary")
         await refresh()
 
