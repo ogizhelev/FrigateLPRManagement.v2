@@ -1,0 +1,84 @@
+"""FastAPI application: lifespan builds the Container once, mounts the API and
+the NiceGUI UI, and runs ingest + scheduler in-process (single-writer)."""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import AsyncIterator
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from nicegui import ui
+
+from app.container import Container
+from app.core.observability import configure_logging, get_logger
+from app.core.settings import Settings, get_settings
+from app.interfaces.api.middleware import SecurityHeadersMiddleware, install_exception_handlers
+from app.interfaces.api.router import api_router
+from app.interfaces.ui.pages import register_pages
+
+_log = get_logger("main")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    container = Container(settings)
+    await container.start()
+    app.state.container = container
+    try:
+        yield
+    finally:
+        await container.stop()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(debug=settings.is_dev)
+
+    app = FastAPI(title="FrigateLPRManagement v2", lifespan=lifespan, docs_url="/api/docs")
+    app.state.settings = settings
+
+    app.add_middleware(SecurityHeadersMiddleware)
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            allow_headers=["*"],
+        )
+
+    install_exception_handlers(app)
+    app.include_router(api_router)
+
+    register_pages()
+    ui.run_with(
+        app,
+        storage_secret=settings.secret_key,
+        session_middleware_kwargs={
+            "https_only": settings.cookie_secure,
+            "same_site": "lax",
+            "max_age": settings.session_max_age_seconds,
+        },
+    )
+    return app
+
+
+app = create_app()
+
+
+def run() -> None:
+    settings = get_settings()
+    uvicorn.run(
+        "app.main:app",
+        host=settings.host,
+        port=settings.port,
+        workers=1,  # single-writer: ingest + GarageController own the one door
+        log_config=None,
+    )
+
+
+if __name__ == "__main__":
+    run()

@@ -1,0 +1,274 @@
+"""NiceGUI UI — Python-only pages mounted on the FastAPI app.
+
+Auth state lives in NiceGUI's server-side per-user storage (``app.storage.user``)
+keyed by a signed httpOnly cookie — no credential is stored in the browser
+(v1 localStorage gap closed). Pages call domain services from the Container;
+they never import infrastructure.
+"""
+
+from __future__ import annotations
+
+from nicegui import app, ui
+
+from app.container import Container
+from app.domain.models.user import User
+from app.domain.values.enums import Role
+from app.domain.values.results import AuthenticationError, DomainError
+
+
+def _container() -> Container:
+    return app.state.container  # type: ignore[no-any-return]
+
+
+async def _current_user() -> User | None:
+    uid = app.storage.user.get("uid")
+    if not uid:
+        return None
+    user = await _container().auth.load_user(int(uid))
+    if user is None or not user.is_active:
+        app.storage.user.clear()
+        return None
+    return user
+
+
+async def _guard(required: Role = Role.VIEWER) -> User | None:
+    user = await _current_user()
+    if user is None:
+        ui.navigate.to("/login")
+        return None
+    if app.storage.user.get("must_change"):
+        ui.navigate.to("/change-password")
+        return None
+    if not user.role.satisfies(required):
+        ui.notify("Not authorized", type="negative")
+        ui.navigate.to("/")
+        return None
+    return user
+
+
+def _layout(title: str, user: User) -> None:
+    with ui.header().classes("items-center justify-between"):
+        ui.label(f"Frigate LPR — {title}").classes("text-lg font-bold")
+        with ui.row().classes("items-center gap-2"):
+            ui.button("Dashboard", on_click=lambda: ui.navigate.to("/")).props("flat color=white")
+            ui.button("Plates", on_click=lambda: ui.navigate.to("/plates")).props("flat color=white")
+            ui.button("History", on_click=lambda: ui.navigate.to("/history")).props("flat color=white")
+            ui.button("Garage", on_click=lambda: ui.navigate.to("/garage")).props("flat color=white")
+            if user.role is Role.ADMIN:
+                ui.button("Settings", on_click=lambda: ui.navigate.to("/settings")).props(
+                    "flat color=white"
+                )
+            ui.button("Logout", on_click=_logout).props("flat color=white")
+
+
+def _logout() -> None:
+    app.storage.user.clear()
+    ui.navigate.to("/login")
+
+
+def register_pages() -> None:
+    @ui.page("/login")
+    async def login_page() -> None:
+        if await _current_user() is not None:
+            ui.navigate.to("/")
+            return
+        with ui.card().classes("absolute-center w-96"):
+            ui.label("Sign in").classes("text-xl font-bold")
+            email = ui.input("Email").classes("w-full")
+            password = ui.input("Password", password=True, password_toggle_button=True).classes(
+                "w-full"
+            )
+
+            async def do_login() -> None:
+                try:
+                    user = await _container().auth.authenticate(email.value, password.value)
+                except AuthenticationError:
+                    ui.notify("Invalid credentials", type="negative")
+                    return
+                app.storage.user.update(
+                    {
+                        "uid": user.id,
+                        "role": user.role.value,
+                        "must_change": user.must_change_password,
+                    }
+                )
+                ui.navigate.to("/change-password" if user.must_change_password else "/")
+
+            ui.button("Sign in", on_click=do_login).classes("w-full")
+
+    @ui.page("/change-password")
+    async def change_password_page() -> None:
+        user = await _current_user()
+        if user is None:
+            ui.navigate.to("/login")
+            return
+        with ui.card().classes("absolute-center w-96"):
+            ui.label("Set a new password").classes("text-xl font-bold")
+            pw = ui.input("New password", password=True).classes("w-full")
+
+            async def do_change() -> None:
+                try:
+                    await _container().auth.change_password(user.id, pw.value)
+                except DomainError as exc:
+                    ui.notify(str(exc), type="negative")
+                    return
+                app.storage.user["must_change"] = False
+                ui.notify("Password updated", type="positive")
+                ui.navigate.to("/")
+
+            ui.button("Update", on_click=do_change).classes("w-full")
+
+    @ui.page("/")
+    async def dashboard_page() -> None:
+        user = await _guard()
+        if user is None:
+            return
+        _layout("Dashboard", user)
+        container = _container()
+        with ui.row().classes("w-full gap-4"):
+            with ui.card():
+                ui.label("Garage").classes("font-bold")
+                status = ui.label("…")
+
+                async def refresh_status() -> None:
+                    s = await container.garage.get_status()  # type: ignore[union-attr]
+                    status.text = f"{s.state.value} ({s.position}%)" if s.configured else "not configured"
+
+                ui.button("Open", on_click=lambda: _garage_open(container)).props("color=positive")
+                ui.button("Close", on_click=lambda: _garage_close(container)).props("color=negative")
+                ui.timer(3.0, refresh_status)
+            with ui.card().classes("grow"):
+                ui.label("Recent recognitions").classes("font-bold")
+                recent = ui.column()
+
+                async def refresh_recent() -> None:
+                    rows = await container.recognitions.list(user, limit=10)
+                    recent.clear()
+                    with recent:
+                        for r in rows:
+                            ui.label(
+                                f"{r.recognized_at:%H:%M:%S} · {r.plate_number} · {r.camera}"
+                                f" · {r.garage_action_status or '—'}"
+                            )
+
+                ui.timer(5.0, refresh_recent)
+
+    @ui.page("/plates")
+    async def plates_page() -> None:
+        user = await _guard()
+        if user is None:
+            return
+        _layout("Plates", user)
+        container = _container()
+        table = ui.table(
+            columns=[
+                {"name": "plate", "label": "Plate", "field": "plate_number"},
+                {"name": "owner", "label": "Owner", "field": "owner_name"},
+                {"name": "enabled", "label": "Enabled", "field": "enabled"},
+            ],
+            rows=[],
+            row_key="id",
+        ).classes("w-full")
+
+        async def refresh() -> None:
+            plates = await container.plates.list(user, limit=200)
+            table.rows = [
+                {
+                    "id": p.id,
+                    "plate_number": p.plate_number,
+                    "owner_name": p.owner_name,
+                    "enabled": p.enabled,
+                }
+                for p in plates
+            ]
+            table.update()
+
+        async def add_plate() -> None:
+            with ui.dialog() as dialog, ui.card():
+                number = ui.input("Plate number")
+                owner = ui.input("Owner name")
+                labels = ui.input("Allowed labels (comma-separated)")
+
+                async def save() -> None:
+                    try:
+                        await container.plates.create(
+                            user,
+                            plate_number=number.value,
+                            owner_name=owner.value,
+                            allowed_labels=tuple(
+                                x.strip() for x in labels.value.split(",") if x.strip()
+                            ),
+                        )
+                    except DomainError as exc:
+                        ui.notify(str(exc), type="negative")
+                        return
+                    dialog.close()
+                    await refresh()
+
+                ui.button("Save", on_click=save)
+            dialog.open()
+
+        if user.role.satisfies(Role.OPERATOR):
+            ui.button("Add plate", on_click=add_plate).props("color=primary")
+        await refresh()
+
+    @ui.page("/history")
+    async def history_page() -> None:
+        user = await _guard()
+        if user is None:
+            return
+        _layout("History", user)
+        container = _container()
+        total = await container.recognitions.count(user)
+        ui.label(f"{total} recognitions")
+        rows = await container.recognitions.list(user, limit=100)
+        with ui.column().classes("w-full"):
+            for r in rows:
+                with ui.row().classes("items-center gap-4"):
+                    if r.snapshot_id:
+                        ui.image(f"/api/v1/recognitions/{r.id}/snapshot").classes("w-24 h-16")
+                    ui.label(
+                        f"{r.recognized_at:%Y-%m-%d %H:%M:%S} · {r.plate_number} · {r.camera}"
+                        f" · {r.garage_action_status or '—'}"
+                    )
+
+    @ui.page("/garage")
+    async def garage_page() -> None:
+        user = await _guard()
+        if user is None:
+            return
+        _layout("Garage", user)
+        container = _container()
+        state = ui.label("…").classes("text-2xl")
+
+        async def refresh() -> None:
+            s = await container.garage.get_status()  # type: ignore[union-attr]
+            state.text = (
+                f"{s.state.value} · {s.position}%" if s.configured else "device not configured"
+            )
+
+        if user.role.satisfies(Role.OPERATOR):
+            with ui.row():
+                ui.button("Open", on_click=lambda: _garage_open(container)).props("color=positive")
+                ui.button("Close", on_click=lambda: _garage_close(container)).props("color=negative")
+        ui.timer(2.0, refresh)
+
+    @ui.page("/settings")
+    async def settings_page() -> None:
+        user = await _guard(Role.ADMIN)
+        if user is None:
+            return
+        _layout("Settings", user)
+        ui.label("Integration settings are managed via the API at /api/v1/config.")
+        ui.label("MQTT, Frigate and ESPHome connection settings + users.")
+        ui.link("API docs", "/api/docs")
+
+
+async def _garage_open(container: Container) -> None:
+    result = await container.garage.manual_open()  # type: ignore[union-attr]
+    ui.notify(f"Open: {result.status.value}", type="info")
+
+
+async def _garage_close(container: Container) -> None:
+    result = await container.garage.manual_close()  # type: ignore[union-attr]
+    ui.notify(f"Close: {result.status.value}", type="info")

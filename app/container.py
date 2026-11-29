@@ -1,0 +1,255 @@
+"""Composition root — builds the object graph ONCE with explicit lifetimes.
+
+Singletons (the one GarageController owning the door, caches, MQTT, supervisor,
+Redis pool, scheduler) live here; request/event-scoped work goes through the
+UoW factory. No module-global mutable state (v1 C7). UI/API handlers receive
+collaborators from ``app.state.container``, never by importing infrastructure.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Coroutine
+from dataclasses import dataclass
+from typing import Any
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+from app.core.encryption import FernetSecretBox
+from app.core.observability import get_logger
+from app.core.settings import Settings
+from app.domain.models.config import EsphomeConfig, FrigateConfig, MqttConfig
+from app.domain.services.auth import AuthService
+from app.domain.services.garage_controller import GarageController
+from app.domain.services.ingest import IngestRecognition
+from app.domain.services.outbox_processor import OutboxProcessor
+from app.domain.services.outcome import RecognitionOutcomeSink
+from app.domain.services.plate_resolver import PlateResolver
+from app.domain.services.plate_service import PlateService
+from app.domain.services.recognition_recorder import RecognitionRecorder
+from app.domain.services.recognition_service import RecognitionService
+from app.domain.services.retention import RetentionService
+from app.domain.services.user_service import UserService
+from app.domain.values.tuning import EventFilterPolicy, GarageTuning
+from app.infrastructure.clock import SystemClock
+from app.infrastructure.db.engine import build_engine, build_session_factory
+from app.infrastructure.db.uow import SqlAlchemyUnitOfWorkFactory
+from app.infrastructure.esphome.cover import EsphomeCover
+from app.infrastructure.frigate.snapshot import FrigateSnapshotProvider, MqttSnapshotCache
+from app.infrastructure.mqtt.ingest import MqttIngest
+from app.infrastructure.redis.cache import RedisPlateCache
+from app.infrastructure.redis.client import build_redis
+from app.infrastructure.redis.cooldown import RedisCooldown
+from app.infrastructure.redis.ratelimit import RedisRateLimiter
+from app.infrastructure.storage.filesystem import FilesystemSnapshotStorage
+from app.infrastructure.tasks.supervisor import TaskSupervisor
+
+_log = get_logger("container")
+
+
+@dataclass
+class _ConfigState:
+    """Live, in-memory view of the DB-stored integration config (refreshed on reload)."""
+
+    mqtt: MqttConfig
+    frigate: FrigateConfig
+    esphome: EsphomeConfig
+
+
+class Container:
+    def __init__(self, settings: Settings, *, enable_ingest: bool = True) -> None:
+        self.settings = settings
+        self._enable_ingest = enable_ingest
+        self._stop = asyncio.Event()
+        self._tasks: list[asyncio.Task[None]] = []
+
+        # --- primitives / singletons --------------------------------------
+        self.clock = SystemClock()
+        self.secret_box = FernetSecretBox(settings.encryption_key_list())
+        self.engine = build_engine(settings)
+        self.session_factory = build_session_factory(self.engine)
+        self.uow_factory = SqlAlchemyUnitOfWorkFactory(self.session_factory, self.secret_box)
+        self.redis = build_redis(settings)
+
+        self.cache = RedisPlateCache(self.redis)
+        self.cooldown = RedisCooldown(self.redis, fail_mode=settings.cooldown_fail_mode)
+        self.rate_limiter = RedisRateLimiter(self.redis)
+        self.storage = FilesystemSnapshotStorage(settings.snapshot_dir)
+        self.snapshot_cache = MqttSnapshotCache(self.clock)
+
+        self.tuning = GarageTuning(
+            open_position=settings.garage_open_position,
+            stall_grace_s=settings.stall_grace_s,
+            max_recovery_attempts=settings.max_recovery_attempts,
+            monitor_timeout_s=settings.monitor_timeout_s,
+            open_confirm_timeout_s=settings.open_confirm_timeout_s,
+            cooldown_ttl_s=settings.cooldown_ttl_s,
+            cooldown_fail_mode=settings.cooldown_fail_mode,
+            reopen_on_idle_stall=settings.reopen_on_idle_stall,
+            device_call_timeout_s=settings.device_call_timeout_s,
+        )
+
+        # Config state is populated in start() once the DB is reachable.
+        self._config = _ConfigState(MqttConfig(), FrigateConfig(), EsphomeConfig())
+
+        # --- device + services (built in start() after config load) -------
+        self.cover: EsphomeCover | None = None
+        self.garage: GarageController | None = None
+        self.outbox_processor: OutboxProcessor | None = None
+        self.mqtt_ingest: MqttIngest | None = None
+        self.supervisor = TaskSupervisor(workers=4)
+        self.scheduler = AsyncIOScheduler()
+
+        self.snapshot_provider = FrigateSnapshotProvider(
+            cache=self.snapshot_cache,
+            base_url_source=lambda: self._config.frigate.frigate_base_url,
+        )
+        self.resolver = PlateResolver(cache=self.cache, uow_factory=self.uow_factory)
+        self.recorder = RecognitionRecorder(
+            uow_factory=self.uow_factory,
+            snapshot_provider=self.snapshot_provider,
+            storage=self.storage,
+        )
+        self.ingest = IngestRecognition(
+            resolver=self.resolver,
+            recorder=self.recorder,
+            policy_source=self._event_filter_policy,
+        )
+        self.auth = AuthService(uow_factory=self.uow_factory)
+        self.plates = PlateService(uow_factory=self.uow_factory, cache=self.cache)
+        self.users = UserService(uow_factory=self.uow_factory)
+        self.recognitions = RecognitionService(
+            uow_factory=self.uow_factory, storage=self.storage
+        )
+        self.retention = RetentionService(
+            uow_factory=self.uow_factory,
+            storage=self.storage,
+            clock=self.clock,
+            retention_days=settings.retention_days,
+        )
+
+    # -- config accessors ---------------------------------------------------
+    def _event_filter_policy(self) -> EventFilterPolicy:
+        return EventFilterPolicy(
+            cameras=self._config.frigate.cameras,
+            global_min_score=self._config.frigate.global_min_score,
+        )
+
+    @property
+    def config(self) -> _ConfigState:
+        return self._config
+
+    async def _load_config(self) -> None:
+        async with self.uow_factory() as uow:
+            self._config = _ConfigState(
+                mqtt=await uow.config.get_mqtt(),
+                frigate=await uow.config.get_frigate(),
+                esphome=await uow.config.get_esphome(),
+            )
+
+    # -- lifecycle ----------------------------------------------------------
+    async def start(self) -> None:
+        await self._load_config()
+
+        self.cover = EsphomeCover(
+            self._config.esphome, call_timeout_s=self.settings.device_call_timeout_s
+        )
+        self.garage = GarageController(
+            cover=self.cover,
+            cooldown=self.cooldown,
+            tuning=self.tuning,
+            clock=self.clock,
+            outcome_sink=RecognitionOutcomeSink(uow_factory=self.uow_factory),
+            logger=_log,
+        )
+        self.outbox_processor = OutboxProcessor(uow_factory=self.uow_factory, garage=self.garage)
+        self.mqtt_ingest = MqttIngest(
+            mqtt_source=lambda: self._config.mqtt,
+            frigate_source=lambda: self._config.frigate,
+            ingest=self.ingest,
+            supervisor=self.supervisor,
+            snapshot_cache=self.snapshot_cache,
+        )
+
+        await self._bootstrap_admin()
+        await self.plates.warm_cache()
+
+        if self._enable_ingest:
+            self.supervisor.start()
+            await self.cover.connect()
+            self._spawn(self.mqtt_ingest.run(self._stop), "mqtt-ingest")
+            self._spawn(self.outbox_processor.run(self._stop), "outbox-processor")
+            self._start_scheduler()
+        _log.info("container_started", enable_ingest=self._enable_ingest)
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self.scheduler.running:
+            self.scheduler.shutdown(wait=False)
+        for task in self._tasks:
+            async with _Suppress():
+                await asyncio.wait_for(task, timeout=15)
+        await self.supervisor.drain()
+        if self.garage is not None:
+            await self.garage.aclose()
+        await self.redis.aclose()
+        await self.engine.dispose()
+        _log.info("container_stopped")
+
+    def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> None:
+        task: asyncio.Task[None] = asyncio.create_task(coro, name=name)
+        self._tasks.append(task)
+
+    def _start_scheduler(self) -> None:
+        self.scheduler.add_job(
+            self._run_retention,
+            CronTrigger.from_crontab(self.settings.retention_purge_cron),
+            id="retention-purge",
+            replace_existing=True,
+        )
+        self.scheduler.start()
+
+    async def _run_retention(self) -> None:
+        try:
+            await self.retention.purge()
+        except Exception as exc:
+            _log.error("retention_job_failed", exc_info=exc)
+
+    async def _bootstrap_admin(self) -> None:
+        result = await self.auth.bootstrap_admin(
+            self.settings.admin_email, self.settings.admin_password
+        )
+        if result and result.generated_password:
+            _log.warning(
+                "admin_bootstrap_password_generated",
+                email=result.user.email,
+                password=result.generated_password,
+                note="Change this on first login. Shown once.",
+            )
+
+    # -- reload hooks (called by admin config endpoints) --------------------
+    async def reload_mqtt(self) -> None:
+        await self._load_config()
+        if self.mqtt_ingest is not None:
+            self.mqtt_ingest.request_reload()
+
+    async def reload_frigate(self) -> None:
+        await self._load_config()
+        if self.mqtt_ingest is not None:
+            self.mqtt_ingest.request_reload()
+
+    async def reload_esphome(self) -> None:
+        await self._load_config()
+        if self.garage is not None:
+            await self.garage.reload(self._config.esphome)
+
+
+class _Suppress:
+    """Async context manager that swallows task-wait errors during shutdown."""
+
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> bool:
+        return True
