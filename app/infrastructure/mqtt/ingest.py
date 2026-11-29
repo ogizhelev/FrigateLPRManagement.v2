@@ -76,7 +76,13 @@ class MqttIngest:
                 self._connected.clear()
                 delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
                 self._attempt += 1
-                _log.warning("mqtt_connection_lost", error=str(exc), retry_in_s=delay)
+                cause = str(exc.__cause__) if exc.__cause__ else None
+                _log.warning(
+                    "mqtt_connection_lost",
+                    error=str(exc),
+                    cause=cause,
+                    retry_in_s=delay,
+                )
                 await self._wait(stop, delay)
         self._connected.clear()
         _log.info("mqtt_ingest_stopped")
