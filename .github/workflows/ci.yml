@@ -94,8 +94,6 @@ jobs:
       - run: uv sync --frozen
       - name: Generate a valid Fernet ENCRYPTION_KEY
         run: echo "ENCRYPTION_KEY=$(uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
-      - name: Migrate
-        run: uv run python -m app.db_migrate
       - name: Integration tests
         run: uv run pytest tests/integration -q
       - name: E2E smoke tests

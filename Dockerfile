@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # 2) Project source, then install the project itself.
 COPY app ./app
 COPY alembic ./alembic
-COPY alembic.ini ./
+COPY alembic.ini README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 

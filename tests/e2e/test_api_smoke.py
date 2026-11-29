@@ -58,7 +58,23 @@ def app_main(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 @pytest.fixture
 async def running_app(app_main: ModuleType) -> AsyncIterator[object]:
-    """Migrate the schema, then run the app's startup/shutdown lifespan."""
+    """Reset the schema, migrate, then run the app's startup/shutdown lifespan.
+
+    The schema is dropped first so the e2e run is deterministic regardless of
+    what an earlier suite (e.g. integration) left behind — including a stale
+    ``alembic_version`` stamp with the tables dropped.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    from app.core.settings import get_settings  # noqa: PLC0415
+    from app.infrastructure.db.engine import build_engine  # noqa: PLC0415
+
+    engine = build_engine(get_settings())
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
+    await engine.dispose()
+
     import app.db_migrate as db_migrate  # noqa: PLC0415
 
     await db_migrate.migrate()
