@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from typing import Protocol
 
 from app.domain.values.plate import CachedPlate, CacheLookup
@@ -50,3 +50,18 @@ class RateLimiterPort(Protocol):
     async def min_interval(self, key: str, interval_s: float) -> bool:
         """Server-side debounce. True == enough time has elapsed; proceed."""
         ...
+
+
+class ChallengeStorePort(Protocol):
+    """Short-lived key/value store for WebAuthn challenges (Redis in production).
+
+    Methods are declared as ``def ... -> Awaitable`` (not ``async def``) so
+    redis.asyncio.Redis structurally satisfies the port — letting the domain
+    depend on this protocol instead of importing the driver (hexagonal boundary).
+    """
+
+    def setex(self, name: str, time: int, value: str) -> Awaitable[object]: ...
+
+    def get(self, name: str) -> Awaitable[str | bytes | None]: ...
+
+    def delete(self, *names: str) -> Awaitable[object]: ...

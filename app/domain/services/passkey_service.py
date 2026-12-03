@@ -18,7 +18,6 @@ import base64
 import json
 import secrets
 
-from redis.asyncio import Redis
 from webauthn import (
     generate_authentication_options,
     generate_registration_options,
@@ -36,6 +35,7 @@ from webauthn.helpers.structs import (
 from app.domain.models.audit import NewAuditLog
 from app.domain.models.passkey import NewPasskey, Passkey
 from app.domain.models.user import User
+from app.domain.ports.cache import ChallengeStorePort
 from app.domain.ports.uow import UnitOfWorkFactory
 from app.domain.values.enums import AuditAction
 from app.domain.values.results import AuthenticationError
@@ -57,7 +57,7 @@ class PasskeyService:
         self,
         *,
         uow_factory: UnitOfWorkFactory,
-        redis: Redis,
+        redis: ChallengeStorePort,
         rp_id: str,
         rp_name: str,
         origin: str,
