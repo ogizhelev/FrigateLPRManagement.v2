@@ -212,34 +212,59 @@ serviceMonitor:
   labels: {}
 
 # ---------------------------------------------------------------------------
-# Bundled datastores (Bitnami subcharts). Disable either to use an external
-# instance via externalDatabase / externalRedis below.
+# Bundled datastores — deployed chart-natively from the OFFICIAL images
+# (postgres / redis), matching docker-compose. No Bitnami subcharts. Disable
+# either to use an external instance via externalDatabase / externalRedis.
 #
-# IMPORTANT: when bundled, set auth.password here — it is the SINGLE source for
-# both the subchart and the app's connection URL. Leaving it empty while
-# enabled is a render error (the app DSN would not match Bitnami's random pw).
+# When bundled, set auth.password here (or auth.existingSecret) — it is the
+# single source for both the datastore container and the app's connection URL.
 # ---------------------------------------------------------------------------
 postgresql:
   enabled: true
+  image:
+    repository: postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
   auth:
     username: lpr
     database: frigate_lpr
-    password: ""                    # REQUIRED when enabled; shared with the app DSN
-  primary:
-    persistence:
-      size: 8Gi
+    password: ""                    # REQUIRED when enabled (unless existingSecret)
+    existingSecret: ""              # optional: secret holding the password
+    existingSecretPasswordKey: POSTGRES_PASSWORD
+  persistence:
+    enabled: true
+    size: 8Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
 
 redis:
   enabled: true
-  architecture: standalone
+  image:
+    repository: redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
   auth:
     enabled: true
-    password: ""                    # REQUIRED when enabled; shared with the app URL
-  master:
-    persistence:
-      size: 2Gi
+    password: ""                    # REQUIRED when enabled (unless existingSecret)
+    existingSecret: ""              # optional: secret holding the password
+    existingSecretPasswordKey: REDIS_PASSWORD
+  persistence:
+    enabled: true
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
 
-# External datastores (used only when the matching subchart is disabled).
+# External datastores (used only when the matching bundled datastore is disabled).
 externalDatabase:
   host: ""
   port: 5432

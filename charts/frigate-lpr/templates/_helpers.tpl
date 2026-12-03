@@ -109,11 +109,22 @@ WebAuthn origin: full scheme+host. Derived as https://<route host> unless set.
 {{- end }}
 
 {{/*
-PostgreSQL connection parts (bundled subchart service or external).
+Datastore service names (chart-native StatefulSet services).
+*/}}
+{{- define "frigate-lpr.postgresServiceName" -}}
+{{- printf "%s-postgresql" (include "frigate-lpr.fullname" .) -}}
+{{- end }}
+
+{{- define "frigate-lpr.redisServiceName" -}}
+{{- printf "%s-redis" (include "frigate-lpr.fullname" .) -}}
+{{- end }}
+
+{{/*
+PostgreSQL host (bundled service or external).
 */}}
 {{- define "frigate-lpr.postgresHost" -}}
 {{- if .Values.postgresql.enabled -}}
-{{- printf "%s-postgresql" .Release.Name -}}
+{{- include "frigate-lpr.postgresServiceName" . -}}
 {{- else -}}
 {{- .Values.externalDatabase.host -}}
 {{- end -}}
@@ -121,7 +132,7 @@ PostgreSQL connection parts (bundled subchart service or external).
 
 {{- define "frigate-lpr.databaseUrl" -}}
 {{- if .Values.postgresql.enabled -}}
-{{- $h := printf "%s-postgresql" .Release.Name -}}
+{{- $h := include "frigate-lpr.postgresServiceName" . -}}
 {{- printf "postgresql+asyncpg://%s:%s@%s:5432/%s" .Values.postgresql.auth.username .Values.postgresql.auth.password $h .Values.postgresql.auth.database -}}
 {{- else -}}
 {{- printf "postgresql+asyncpg://%s:%s@%s:%v/%s" .Values.externalDatabase.user .Values.externalDatabase.password .Values.externalDatabase.host (.Values.externalDatabase.port | int) .Values.externalDatabase.database -}}
@@ -129,11 +140,11 @@ PostgreSQL connection parts (bundled subchart service or external).
 {{- end }}
 
 {{/*
-Redis URL (bundled standalone master service or external).
+Redis URL (bundled service or external).
 */}}
 {{- define "frigate-lpr.redisUrl" -}}
 {{- if .Values.redis.enabled -}}
-{{- $h := printf "%s-redis-master" .Release.Name -}}
+{{- $h := include "frigate-lpr.redisServiceName" . -}}
 {{- printf "redis://:%s@%s:6379/0" .Values.redis.auth.password $h -}}
 {{- else -}}
 {{- $pw := .Values.externalRedis.password -}}

@@ -86,8 +86,6 @@ jobs:
           curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz
           sudo mv linux-amd64/helm /usr/local/bin/helm
           helm version
-      - name: Resolve dependencies
-        run: helm dependency build "$CHART_DIR"
       - name: Log in to GHCR (OCI)
         run: helm registry login ghcr.io -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
       - name: Package + push

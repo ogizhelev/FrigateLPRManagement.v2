@@ -133,8 +133,6 @@ jobs:
           sudo mv kubeconform /usr/local/bin/kubeconform
           helm version
           kubeconform -v
-      - name: Resolve chart dependencies
-        run: helm dependency build "$CHART"
       - name: helm lint (monolith + split)
         run: |
           helm lint "$CHART" --values "$CHART/ci/monolith-values.yaml"
