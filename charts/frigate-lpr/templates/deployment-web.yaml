@@ -53,6 +53,15 @@ spec:
               value: "false"
             - name: RUN_MIGRATIONS
               value: {{ include "frigate-lpr.runMigrations" . | quote }}
+            # Multiple web replicas must NOT use NiceGUI's file-backed
+            # app.storage.user (each pod caches it in memory → stale logout /
+            # lost writes across pods). Point NiceGUI at the shared Redis so all
+            # web pods read/write one authoritative, concurrency-safe store.
+            - name: NICEGUI_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "frigate-lpr.secretName" . }}
+                  key: REDIS_URL
           envFrom:
             {{- include "frigate-lpr.envFrom" . | nindent 12 }}
           ports:

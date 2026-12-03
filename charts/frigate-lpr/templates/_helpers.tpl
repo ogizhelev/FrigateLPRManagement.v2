@@ -147,14 +147,17 @@ Redis URL (bundled standalone master service or external).
 
 {{/*
 Whether the standalone retention CronJob should be created.
-null (default) => auto: off in monolith (in-process scheduler purges), on in split.
+null (default) => false: a workload with ENABLE_INGEST=true (the monolith, and
+the split INGEST deployment) always runs the in-process APScheduler purge, so
+the CronJob would double-run it. Only create it when explicitly enabled (e.g.
+for a future ingest build that disables the in-process scheduler).
 */}}
 {{- define "frigate-lpr.retentionCronEnabled" -}}
 {{- $e := .Values.app.retention.cronJob.enabled -}}
 {{- if kindIs "bool" $e -}}
 {{- $e -}}
 {{- else -}}
-{{- eq .Values.topology "split" -}}
+{{- false -}}
 {{- end -}}
 {{- end }}
 

@@ -53,6 +53,15 @@
    - Ingest is a single-writer Deployment (1 replica, Recreate) — it owns the door.
    - The snapshot PVC is {{ .Values.persistence.accessMode }} and MUST be RWX.
    - The ingest pod needs LAN egress to the ESPHome device and the MQTT broker.
+   {{- if gt (int .Values.webReplicas) 1 }}
+   - ⚠  NiceGUI is a stateful websocket UI. With >1 web replica you MUST enable
+     sticky sessions at the ingress, or live UI connections break on reconnect.
+     For nginx-ingress add to ingress.annotations:
+       nginx.ingress.kubernetes.io/affinity: "cookie"
+       nginx.ingress.kubernetes.io/affinity-mode: "persistent"
+     (Service sessionAffinity: ClientIP does NOT help — all traffic arrives from
+     the ingress controller IP.) Session STORAGE is already shared via Redis.
+   {{- end }}
 {{- end }}
 
 Health:  GET /health/live (liveness) · GET /health/ready (readiness) · GET /metrics

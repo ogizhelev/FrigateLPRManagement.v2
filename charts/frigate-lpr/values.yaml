@@ -42,10 +42,12 @@ app:
   retention:
     days: 30
     purgeCron: "15 3 * * *"
-    # Standalone retention CronJob. Off in monolith (the in-process scheduler
-    # already purges). Auto-enabled in split. Override to force either way.
+    # Standalone retention CronJob. Default off: a workload with ENABLE_INGEST=true
+    # (the monolith, and the split ingest deployment) already runs the purge via
+    # its in-process scheduler, so a CronJob would double-run it. Enable only if
+    # you run an ingest build with the in-process scheduler disabled.
     cronJob:
-      enabled: null          # null = auto (false in monolith, true in split)
+      enabled: null          # null/false = off; true = create the CronJob
       schedule: ""           # empty = use retention.purgeCron
   garage:
     openPosition: 90
@@ -129,6 +131,10 @@ ingress:
   enabled: true
   className: ""
   host: lpr.ogizhelev.com
+  # For a split web tier with >1 replica, NiceGUI's websocket UI needs sticky
+  # sessions. Example (nginx-ingress):
+  #   nginx.ingress.kubernetes.io/affinity: "cookie"
+  #   nginx.ingress.kubernetes.io/affinity-mode: "persistent"
   annotations: {}
   tls:
     enabled: true

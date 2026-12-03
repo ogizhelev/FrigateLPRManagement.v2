@@ -9,8 +9,10 @@ data:
   APP_ENV: {{ .Values.app.env | quote }}
   ADMIN_EMAIL: {{ .Values.app.adminEmail | quote }}
   SNAPSHOT_DIR: "/data/snapshots"
-  # NiceGUI server-side per-user storage (app.storage.user) — on the data volume
-  # so it survives restarts and is shared across web pods in the split topology.
+  # NiceGUI server-side per-user storage (app.storage.user). On the data volume
+  # so it survives restarts. The monolith is a single pod, so the file backend is
+  # correct there; the split web tier instead sets NICEGUI_REDIS_URL (see
+  # deployment-web.yaml) because the file backend is not coherent across pods.
   NICEGUI_STORAGE_PATH: "/data/nicegui"
   COOKIE_SECURE: {{ .Values.app.cookieSecure | quote }}
   SESSION_MAX_AGE_SECONDS: {{ .Values.app.sessionMaxAgeSeconds | quote }}
