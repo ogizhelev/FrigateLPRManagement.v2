@@ -127,7 +127,26 @@ async def _mqtt_panel(container: Container, actor: User) -> None:
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
 
-        ui.button("Save", on_click=save_mqtt).props("color=primary")
+        async def test_mqtt_conn() -> None:
+            ui.notify("Testing MQTT connection…", type="ongoing", timeout=3000)
+            result = await container.test_mqtt_connection(
+                MqttConfig(
+                    enabled=True,
+                    host=(host.value or "").strip(),
+                    port=int(port.value or 1883),
+                    username=(username.value or "").strip() or None,
+                    password=password.value or cfg.password,
+                    client_id=(client_id.value or "").strip() or "frigate-lpr",
+                    tls_enabled=bool(tls.value),
+                    tls_ca_cert=(tls_ca.value or "").strip() or None,
+                    tls_insecure=bool(tls_insecure.value),
+                )
+            )
+            ui.notify(result.detail, type="positive" if result.ok else "negative", timeout=8000)
+
+        with ui.row().classes("gap-2"):
+            ui.button("Save", on_click=save_mqtt).props("color=primary")
+            ui.button("Test connection", on_click=test_mqtt_conn).props("flat color=primary")
 
 
 async def _frigate_panel(container: Container, actor: User) -> None:
@@ -187,7 +206,21 @@ async def _frigate_panel(container: Container, actor: User) -> None:
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
 
-        ui.button("Save", on_click=save_frigate).props("color=primary")
+        async def test_frigate_conn() -> None:
+            ui.notify("Testing Frigate connection…", type="ongoing", timeout=3000)
+            result = await container.test_frigate_connection(
+                FrigateConfig(
+                    recognition_topic=(topic.value or "").strip()
+                    or "frigate/tracked_object_update",
+                    frigate_base_url=(base_url.value or "").strip() or None,
+                    global_min_score=float(global_score.value or 0.0),
+                )
+            )
+            ui.notify(result.detail, type="positive" if result.ok else "negative", timeout=8000)
+
+        with ui.row().classes("gap-2"):
+            ui.button("Save", on_click=save_frigate).props("color=primary")
+            ui.button("Test connection", on_click=test_frigate_conn).props("flat color=primary")
 
 
 async def _esphome_panel(container: Container, actor: User) -> None:
@@ -244,7 +277,23 @@ async def _esphome_panel(container: Container, actor: User) -> None:
             except DomainError as exc:
                 ui.notify(str(exc), type="negative")
 
-        ui.button("Save", on_click=save_esphome).props("color=primary")
+        async def test_esphome_conn() -> None:
+            ui.notify("Testing ESPHome connection…", type="ongoing", timeout=3000)
+            raw_key = cover_key.value
+            result = await container.test_esphome_connection(
+                EsphomeConfig(
+                    host=(host.value or "").strip(),
+                    port=int(port.value or 6053),
+                    api_key=api_key.value or cfg.api_key,
+                    device_name=(device_name.value or "").strip(),
+                    cover_entity_key=int(raw_key) if raw_key is not None else None,
+                )
+            )
+            ui.notify(result.detail, type="positive" if result.ok else "negative", timeout=8000)
+
+        with ui.row().classes("gap-2"):
+            ui.button("Save", on_click=save_esphome).props("color=primary")
+            ui.button("Test connection", on_click=test_esphome_conn).props("flat color=primary")
 
 
 async def _users_panel(container: Container, actor: User) -> None:

@@ -34,6 +34,12 @@ from app.domain.services.retention import RetentionService
 from app.domain.services.user_service import UserService
 from app.domain.values.tuning import EventFilterPolicy, GarageTuning
 from app.infrastructure.clock import SystemClock
+from app.infrastructure.connectivity import (
+    ConnectionTestResult,
+    test_esphome,
+    test_frigate,
+    test_mqtt,
+)
 from app.infrastructure.db.engine import build_engine, build_session_factory
 from app.infrastructure.db.uow import SqlAlchemyUnitOfWorkFactory
 from app.infrastructure.esphome.cover import EsphomeCover
@@ -93,6 +99,9 @@ class Container:
 
         # Config state is populated in start() once the DB is reachable.
         self._config = _ConfigState(MqttConfig(), FrigateConfig(), EsphomeConfig())
+        # Cache the Frigate HTTP health probe so the public /health/status endpoint
+        # (unauthenticated) can't amplify traffic onto Frigate under load.
+        self._frigate_health_cache: tuple[float, bool] | None = None
 
         # --- device + services (built in start() after config load) -------
         self.cover: EsphomeCover | None = None
@@ -241,7 +250,12 @@ class Container:
 
     # -- health checks (called by UI dashboard) ----------------------------
     async def health_status(self) -> dict[str, str]:
-        """Return per-service status: 'ok' | 'error' | 'disabled'."""
+        """Return per-service status: 'ok' | 'error' | 'disabled'.
+
+        esphome/mqtt/frigate are only managed by a workload that runs the
+        ingest side (enable_ingest); on a web-only pod they report 'disabled'
+        rather than a misleading 'error'.
+        """
         from redis.exceptions import RedisError  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
@@ -260,6 +274,12 @@ class Container:
         except (RedisError, OSError):
             status["redis"] = "error"
 
+        if not self._enable_ingest:
+            status["esphome"] = "disabled"
+            status["mqtt"] = "disabled"
+            status["frigate"] = "disabled"
+            return status
+
         if self.cover is not None and self.cover.is_configured:
             snap = await self.cover.get_snapshot()
             status["esphome"] = "ok" if snap.connected else "error"
@@ -273,7 +293,29 @@ class Container:
         else:
             status["mqtt"] = "error"
 
+        if self._config.frigate.frigate_base_url:
+            now = self.clock.now().timestamp()
+            cache = self._frigate_health_cache
+            if cache is not None and now - cache[0] < 15.0:
+                ok = cache[1]
+            else:
+                ok = (await test_frigate(self._config.frigate)).ok
+                self._frigate_health_cache = (now, ok)
+            status["frigate"] = "ok" if ok else "error"
+        else:
+            status["frigate"] = "disabled"
+
         return status
+
+    # -- integration connection tests (admin "Test connection") -------------
+    async def test_mqtt_connection(self, config: MqttConfig) -> ConnectionTestResult:
+        return await test_mqtt(config)
+
+    async def test_esphome_connection(self, config: EsphomeConfig) -> ConnectionTestResult:
+        return await test_esphome(config)
+
+    async def test_frigate_connection(self, config: FrigateConfig) -> ConnectionTestResult:
+        return await test_frigate(config)
 
     # -- reload hooks (called by admin config endpoints) --------------------
     async def reload_mqtt(self) -> None:

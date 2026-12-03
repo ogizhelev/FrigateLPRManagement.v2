@@ -160,3 +160,8 @@ class EsphomeConfigOut(BaseModel):
     api_key_configured: bool
     device_name: str
     cover_entity_key: int | None
+
+
+class ConnectionTestOut(BaseModel):
+    ok: bool
+    detail: str

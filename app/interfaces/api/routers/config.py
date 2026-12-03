@@ -11,6 +11,7 @@ from app.domain.models.config import EsphomeConfig, FrigateConfig, MqttConfig
 from app.domain.values.tuning import CameraFilter
 from app.interfaces.api.deps import RequireAdmin, get_container
 from app.interfaces.api.schemas import (
+    ConnectionTestOut,
     EsphomeConfigIn,
     EsphomeConfigOut,
     FrigateConfigIn,
@@ -63,6 +64,33 @@ async def put_mqtt(
     return await get_mqtt(user, container)
 
 
+@router.post("/mqtt/test", response_model=ConnectionTestOut)
+async def test_mqtt_connection(
+    body: MqttConfigIn,
+    user: RequireAdmin,
+    container: Annotated[Container, Depends(get_container)],
+) -> ConnectionTestOut:
+    # Blank password => test with the stored one (write-only field).
+    password = body.password
+    if password is None:
+        async with container.uow_factory() as uow:
+            password = (await uow.config.get_mqtt()).password
+    result = await container.test_mqtt_connection(
+        MqttConfig(
+            enabled=body.enabled,
+            host=body.host,
+            port=body.port,
+            username=body.username,
+            password=password,
+            client_id=body.client_id,
+            tls_enabled=body.tls_enabled,
+            tls_ca_cert=body.tls_ca_cert,
+            tls_insecure=body.tls_insecure,
+        )
+    )
+    return ConnectionTestOut(ok=result.ok, detail=result.detail)
+
+
 @router.get("/frigate", response_model=FrigateConfigOut)
 async def get_frigate(
     user: RequireAdmin, container: Annotated[Container, Depends(get_container)]
@@ -98,6 +126,25 @@ async def put_frigate(
     return await get_frigate(user, container)
 
 
+@router.post("/frigate/test", response_model=ConnectionTestOut)
+async def test_frigate_connection(
+    body: FrigateConfigIn,
+    user: RequireAdmin,
+    container: Annotated[Container, Depends(get_container)],
+) -> ConnectionTestOut:
+    result = await container.test_frigate_connection(
+        FrigateConfig(
+            recognition_topic=body.recognition_topic,
+            frigate_base_url=body.frigate_base_url,
+            cameras=tuple(
+                CameraFilter(name=cam.name, min_score=cam.min_score) for cam in body.cameras
+            ),
+            global_min_score=body.global_min_score,
+        )
+    )
+    return ConnectionTestOut(ok=result.ok, detail=result.detail)
+
+
 @router.get("/esphome", response_model=EsphomeConfigOut)
 async def get_esphome(
     user: RequireAdmin, container: Annotated[Container, Depends(get_container)]
@@ -131,3 +178,26 @@ async def put_esphome(
         )
     await container.reload_esphome()
     return await get_esphome(user, container)
+
+
+@router.post("/esphome/test", response_model=ConnectionTestOut)
+async def test_esphome_connection(
+    body: EsphomeConfigIn,
+    user: RequireAdmin,
+    container: Annotated[Container, Depends(get_container)],
+) -> ConnectionTestOut:
+    # Blank api_key => test with the stored one (write-only field).
+    api_key = body.api_key
+    if api_key is None:
+        async with container.uow_factory() as uow:
+            api_key = (await uow.config.get_esphome()).api_key
+    result = await container.test_esphome_connection(
+        EsphomeConfig(
+            host=body.host,
+            port=body.port,
+            api_key=api_key,
+            device_name=body.device_name,
+            cover_entity_key=body.cover_entity_key,
+        )
+    )
+    return ConnectionTestOut(ok=result.ok, detail=result.detail)

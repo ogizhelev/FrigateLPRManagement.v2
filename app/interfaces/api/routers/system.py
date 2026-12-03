@@ -1,10 +1,12 @@
-"""System router — liveness, readiness (checks deps), Prometheus metrics."""
+"""System router — liveness, readiness (checks deps), status, Prometheus metrics."""
 
 from __future__ import annotations
 
+from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
+from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.exceptions import RedisError
 from sqlalchemy import text
@@ -14,6 +16,13 @@ from app.core.observability import REGISTRY
 from app.interfaces.api.deps import get_container
 
 router = APIRouter(tags=["system"])
+
+
+def _app_version() -> str:
+    try:
+        return version("frigate-lpr-management")
+    except PackageNotFoundError:  # pragma: no cover - installed in the image
+        return "unknown"
 
 
 @router.get("/health/live")
@@ -64,3 +73,24 @@ async def ready(container: Annotated[Container, Depends(get_container)]) -> Resp
 @router.get("/metrics")
 async def metrics() -> Response:
     return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+
+
+@router.get("/health/status")
+async def status(container: Annotated[Container, Depends(get_container)]) -> JSONResponse:
+    """Public operational status: overall + per-component.
+
+    A component is 'ok', 'error', or 'disabled' (not configured / not managed by
+    this workload). The app is operational when no component is in 'error'.
+    Returns 200 when operational, 503 otherwise, with the JSON body either way
+    so uptime monitors get both a status code and detail.
+    """
+    components = await container.health_status()
+    operational = not any(v == "error" for v in components.values())
+    return JSONResponse(
+        status_code=200 if operational else 503,
+        content={
+            "operational": operational,
+            "version": _app_version(),
+            "components": components,
+        },
+    )
