@@ -58,7 +58,7 @@ ServiceAccount name.
 {{- end }}
 
 {{/*
-The component that serves HTTP (and is targeted by the Service/Ingress):
+The component that serves HTTP (and is targeted by the Service/HTTPRoute):
 "monolith" in monolith topology, "web" in split.
 */}}
 {{- define "frigate-lpr.servingComponent" -}}
@@ -89,22 +89,22 @@ Name of the Secret the app reads its env from.
 {{- end }}
 
 {{/*
-WebAuthn rp_id: the served hostname (no scheme/port). Derived from the ingress
-host unless explicitly overridden, so it can never drift from where the app is
-reachable.
+WebAuthn rp_id: the served hostname (no scheme/port). Derived from the
+HTTPRoute hostname unless explicitly overridden, so it can never drift from
+where the app is reachable.
 */}}
 {{- define "frigate-lpr.webauthnRpId" -}}
-{{- .Values.webauthn.rpId | default .Values.ingress.host -}}
+{{- .Values.webauthn.rpId | default .Values.httpRoute.hostname -}}
 {{- end }}
 
 {{/*
-WebAuthn origin: full scheme+host. Derived as https://<ingress host> unless set.
+WebAuthn origin: full scheme+host. Derived as https://<route host> unless set.
 */}}
 {{- define "frigate-lpr.webauthnOrigin" -}}
 {{- if .Values.webauthn.origin -}}
 {{- .Values.webauthn.origin -}}
 {{- else -}}
-{{- printf "https://%s" .Values.ingress.host -}}
+{{- printf "https://%s" .Values.httpRoute.hostname -}}
 {{- end -}}
 {{- end }}
 

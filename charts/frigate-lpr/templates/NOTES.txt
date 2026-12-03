@@ -1,17 +1,17 @@
-{{- $host := .Values.ingress.host -}}
+{{- $host := .Values.httpRoute.hostname -}}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {{ .Chart.Name }} {{ .Chart.AppVersion }} — topology: {{ .Values.topology }}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-{{- if .Values.ingress.enabled }}
+{{- if .Values.httpRoute.enabled }}
 
-1. Open the app:
+1. Open the app (routed via your Gateway):
 
      https://{{ $host }}/
 
 {{- else }}
 
-1. No Ingress is enabled. Port-forward to reach the UI:
+1. No HTTPRoute is enabled. Port-forward to reach the UI:
 
      kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "frigate-lpr.fullname" . }} 8000:{{ .Values.service.port }}
      # then open http://localhost:8000/
@@ -34,7 +34,7 @@
      rp_id  = {{ include "frigate-lpr.webauthnRpId" . }}
      origin = {{ include "frigate-lpr.webauthnOrigin" . }}
 
-   These are derived from ingress.host. If you change the hostname, passkeys
+   These are derived from httpRoute.hostname. If you change the hostname, passkeys
    registered under the old host will stop working.
 
 {{- if .Values.secrets.create }}
@@ -55,12 +55,10 @@
    - The ingest pod needs LAN egress to the ESPHome device and the MQTT broker.
    {{- if gt (int .Values.webReplicas) 1 }}
    - ⚠  NiceGUI is a stateful websocket UI. With >1 web replica you MUST enable
-     sticky sessions at the ingress, or live UI connections break on reconnect.
-     For nginx-ingress add to ingress.annotations:
-       nginx.ingress.kubernetes.io/affinity: "cookie"
-       nginx.ingress.kubernetes.io/affinity-mode: "persistent"
-     (Service sessionAffinity: ClientIP does NOT help — all traffic arrives from
-     the ingress controller IP.) Session STORAGE is already shared via Redis.
+     session affinity on the route/Gateway, or live UI connections break on
+     reconnect. In Gateway API set sessionPersistence on the HTTPRoute rule (or a
+     BackendLBPolicy), per your Gateway implementation. Session STORAGE is
+     already shared via Redis; this is only about pinning the websocket.
    {{- end }}
 {{- end }}
 

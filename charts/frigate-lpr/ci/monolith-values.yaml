@@ -17,6 +17,10 @@ redis:
   auth:
     password: "ci-redis-password"
 
-ingress:
+httpRoute:
   enabled: true
-  host: lpr.example.com
+  hostname: lpr.example.com
+  parentRefs:
+    - name: public-gateway
+      namespace: gateway-system
+      sectionName: https

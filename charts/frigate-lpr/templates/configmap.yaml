@@ -33,7 +33,7 @@ data:
   # Rate limiting
   RATE_LIMIT_LOGIN_PER_MINUTE: {{ .Values.app.rateLimit.loginPerMinute | quote }}
   RATE_LIMIT_GARAGE_MIN_INTERVAL_S: {{ .Values.app.rateLimit.garageMinIntervalS | quote }}
-  # WebAuthn (derived from ingress host unless overridden)
+  # WebAuthn (derived from httpRoute.hostname unless overridden)
   WEBAUTHN_RP_ID: {{ include "frigate-lpr.webauthnRpId" . | quote }}
   WEBAUTHN_RP_NAME: {{ .Values.webauthn.rpName | quote }}
   WEBAUTHN_ORIGIN: {{ include "frigate-lpr.webauthnOrigin" . | quote }}

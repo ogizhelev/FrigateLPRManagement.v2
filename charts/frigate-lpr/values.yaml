@@ -70,8 +70,8 @@ app:
     redisSocketTimeoutS: ""
 
 # --- WebAuthn / passkeys ----------------------------------------------------
-# rpId MUST equal the ingress host (no scheme/port); origin the full https URL.
-# Left empty, they are derived from ingress.host so they can never drift.
+# rpId MUST equal the served hostname (no scheme/port); origin the full https URL.
+# Left empty, they are derived from httpRoute.hostname so they can never drift.
 webauthn:
   rpId: ""
   rpName: "LPR Manager"
@@ -121,25 +121,29 @@ persistence:
   retainOnDelete: true
   existingClaim: ""            # bring your own PVC
 
-# --- Service / Ingress ------------------------------------------------------
+# --- Service ----------------------------------------------------------------
 service:
   type: ClusterIP
   port: 8000
   annotations: {}
 
-ingress:
+# --- HTTPRoute (Gateway API) ------------------------------------------------
+# Routes external traffic to the Service via an EXISTING Gateway (this chart
+# does not create the Gateway — it is shared cluster infrastructure). TLS is
+# terminated at the Gateway listener, so the route carries no TLS secret; the
+# app still assumes https (WebAuthn origin derives from the hostname).
+httpRoute:
   enabled: true
-  className: ""
-  host: lpr.ogizhelev.com
-  # For a split web tier with >1 replica, NiceGUI's websocket UI needs sticky
-  # sessions. Example (nginx-ingress):
-  #   nginx.ingress.kubernetes.io/affinity: "cookie"
-  #   nginx.ingress.kubernetes.io/affinity-mode: "persistent"
+  hostname: lpr.ogizhelev.com
+  # The Gateway(s) this route attaches to. name is required; namespace defaults
+  # to the release namespace; sectionName picks a specific listener (e.g. https).
+  parentRefs:
+    - name: ""               # REQUIRED: the Gateway resource name
+      namespace: ""          # optional: Gateway namespace
+      sectionName: ""        # optional: listener name (e.g. "https")
+      # port: 443            # optional: listener port
   annotations: {}
-  tls:
-    enabled: true
-    secretName: ""             # empty => "<fullname>-tls"
-  extraHosts: []               # additional hostnames routed to the service
+  extraHostnames: []         # additional hostnames routed to the service
 
 # --- Pod / container hardening ----------------------------------------------
 serviceAccount:

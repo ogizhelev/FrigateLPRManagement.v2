@@ -52,8 +52,19 @@ Each `fail` aborts `helm template`/`install` with an actionable message.
 {{- end -}}
 
 {{- /* 6. webauthn rp_id must be derivable */ -}}
-{{- if and (not .Values.webauthn.rpId) (not .Values.ingress.host) -}}
-{{- fail "frigate-lpr: set ingress.host (webauthn.rpId/origin derive from it) or webauthn.rpId explicitly." -}}
+{{- if and (not .Values.webauthn.rpId) (not .Values.httpRoute.hostname) -}}
+{{- fail "frigate-lpr: set httpRoute.hostname (webauthn.rpId/origin derive from it) or webauthn.rpId explicitly." -}}
+{{- end -}}
+
+{{- /* 7. an enabled HTTPRoute needs at least one parentRef Gateway name */ -}}
+{{- if .Values.httpRoute.enabled -}}
+{{- $hasParent := false -}}
+{{- range .Values.httpRoute.parentRefs -}}
+{{- if .name -}}{{- $hasParent = true -}}{{- end -}}
+{{- end -}}
+{{- if not $hasParent -}}
+{{- fail "frigate-lpr: httpRoute.enabled requires at least one httpRoute.parentRefs entry with a Gateway name." -}}
+{{- end -}}
 {{- end -}}
 
 {{- end -}}

@@ -49,12 +49,22 @@
         "backoffLimit": { "type": "integer", "minimum": 0 }
       }
     },
-    "ingress": {
+    "httpRoute": {
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
-        "host": { "type": "string" },
-        "className": { "type": "string" }
+        "hostname": { "type": "string" },
+        "parentRefs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "namespace": { "type": "string" },
+              "sectionName": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "app": {
@@ -71,5 +81,5 @@
       }
     }
   },
-  "required": ["topology", "image", "persistence", "secrets", "ingress"]
+  "required": ["topology", "image", "persistence", "secrets", "httpRoute"]
 }

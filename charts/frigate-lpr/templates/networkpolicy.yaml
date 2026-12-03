@@ -13,8 +13,8 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # HTTP from anywhere (the ingress controller). Tighten with a namespaceSelector
-    # for your ingress namespace if desired.
+    # HTTP from anywhere (the Gateway / proxy). Tighten with a namespaceSelector
+    # for your Gateway's namespace if desired.
     - ports:
         - port: 8000
           protocol: TCP
