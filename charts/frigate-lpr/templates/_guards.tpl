@@ -31,10 +31,11 @@ Each `fail` aborts `helm template`/`install` with an actionable message.
 {{- end -}}
 {{- end -}}
 
-{{- /* 5. bundled datastores need their password set (single source for subchart + app URL) */ -}}
+{{- /* 5. bundled datastores need their password set (single source for subchart + app URL).
+     Skip when an existingSecret is provided — the secret supplies the password at runtime. */ -}}
 {{- if .Values.postgresql.enabled -}}
-{{- if not .Values.postgresql.auth.password -}}
-{{- fail "frigate-lpr: postgresql.auth.password is required when postgresql.enabled (it is shared by the bundled DB and the app's DATABASE_URL)." -}}
+{{- if and (not .Values.postgresql.auth.password) (not .Values.postgresql.auth.existingSecret) -}}
+{{- fail "frigate-lpr: postgresql.auth.password is required when postgresql.enabled and no postgresql.auth.existingSecret is set." -}}
 {{- end -}}
 {{- else -}}
 {{- if not .Values.externalDatabase.host -}}
@@ -42,8 +43,8 @@ Each `fail` aborts `helm template`/`install` with an actionable message.
 {{- end -}}
 {{- end -}}
 {{- if .Values.redis.enabled -}}
-{{- if not .Values.redis.auth.password -}}
-{{- fail "frigate-lpr: redis.auth.password is required when redis.enabled (it is shared by the bundled Redis and the app's REDIS_URL)." -}}
+{{- if and (not .Values.redis.auth.password) (not .Values.redis.auth.existingSecret) -}}
+{{- fail "frigate-lpr: redis.auth.password is required when redis.enabled and no redis.auth.existingSecret is set." -}}
 {{- end -}}
 {{- else -}}
 {{- if not .Values.externalRedis.host -}}
