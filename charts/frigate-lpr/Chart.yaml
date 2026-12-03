@@ -6,8 +6,8 @@ description: >-
   split web/ingest topology.
 type: application
 # Chart version — bump on chart changes. appVersion tracks the app image tag.
-version: 0.0.3
-appVersion: "0.0.3"
+version: 0.0.4
+appVersion: "0.0.4"
 home: https://github.com/ogizhelev/FrigateLPRManagement.v2
 sources:
   - https://github.com/ogizhelev/FrigateLPRManagement.v2
