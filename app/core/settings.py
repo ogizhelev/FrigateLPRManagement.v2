@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"  # noqa: S104 - bound inside container network only
     port: int = 8000
 
+    # When False, the web process serves UI/API only and spawns no background
+    # workers (MQTT ingest, GarageController, outbox, retention scheduler). Used
+    # by the Kubernetes "split" topology to run a scalable, stateless web tier
+    # alongside a single-replica ingest workload. Default True = compose monolith.
+    enable_ingest: bool = True
+
     # --- WebAuthn (passkeys) ----------------------------------------------
     # rp_id must equal the hostname the app is served from (no port, no scheme).
     # Set to "localhost" for local dev; your domain for production.

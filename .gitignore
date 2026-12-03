@@ -25,3 +25,6 @@ v1_plates.csv
 .idea/
 .vscode/
 .env.bkp
+
+# Helm subchart tarballs (fetched via `helm dependency build`); keep Chart.lock
+charts/*/charts/

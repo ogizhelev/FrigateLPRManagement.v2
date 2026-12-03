@@ -146,6 +146,11 @@ class Container:
     def config(self) -> _ConfigState:
         return self._config
 
+    @property
+    def enable_ingest(self) -> bool:
+        """Whether this process runs the background workers (ingest/door/outbox/scheduler)."""
+        return self._enable_ingest
+
     async def _load_config(self) -> None:
         async with self.uow_factory() as uow:
             self._config = _ConfigState(

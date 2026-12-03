@@ -1,0 +1,59 @@
+{{/*
+Render-time guards. Included once from configmap.yaml (which always renders).
+Each `fail` aborts `helm template`/`install` with an actionable message.
+*/}}
+{{- define "frigate-lpr.guards" -}}
+
+{{- /* 1. topology must be a known value */ -}}
+{{- if not (or (eq .Values.topology "monolith") (eq .Values.topology "split")) -}}
+{{- fail (printf "frigate-lpr: topology must be \"monolith\" or \"split\", got %q" .Values.topology) -}}
+{{- end -}}
+
+{{- /* 2. split REQUIRES a ReadWriteMany snapshot volume */ -}}
+{{- if and (eq .Values.topology "split") .Values.persistence.enabled (not .Values.persistence.existingClaim) -}}
+{{- if ne .Values.persistence.accessMode "ReadWriteMany" -}}
+{{- fail "frigate-lpr: topology=split needs persistence.accessMode=ReadWriteMany (ingest writes snapshots, web pods read them, and they may land on different nodes). Provide an RWX StorageClass (NFS/CephFS/Longhorn) or use topology=monolith." -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* 3. must have exactly one secret source */ -}}
+{{- if and (not .Values.secrets.create) (not .Values.secrets.existingSecret) -}}
+{{- fail "frigate-lpr: set secrets.create=true (chart renders the Secret) OR secrets.existingSecret=<name> (you provide it)." -}}
+{{- end -}}
+
+{{- /* 4. when the chart renders the Secret, the required app secrets must be present */ -}}
+{{- if .Values.secrets.create -}}
+{{- if not .Values.secrets.secretKey -}}
+{{- fail "frigate-lpr: secrets.secretKey is required (>=32 bytes). Generate: python -c \"import secrets; print(secrets.token_urlsafe(48))\"" -}}
+{{- end -}}
+{{- if not .Values.secrets.encryptionKey -}}
+{{- fail "frigate-lpr: secrets.encryptionKey is required (Fernet key). Generate: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"" -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* 5. bundled datastores need their password set (single source for subchart + app URL) */ -}}
+{{- if .Values.postgresql.enabled -}}
+{{- if not .Values.postgresql.auth.password -}}
+{{- fail "frigate-lpr: postgresql.auth.password is required when postgresql.enabled (it is shared by the bundled DB and the app's DATABASE_URL)." -}}
+{{- end -}}
+{{- else -}}
+{{- if not .Values.externalDatabase.host -}}
+{{- fail "frigate-lpr: externalDatabase.host is required when postgresql.enabled=false." -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.redis.enabled -}}
+{{- if not .Values.redis.auth.password -}}
+{{- fail "frigate-lpr: redis.auth.password is required when redis.enabled (it is shared by the bundled Redis and the app's REDIS_URL)." -}}
+{{- end -}}
+{{- else -}}
+{{- if not .Values.externalRedis.host -}}
+{{- fail "frigate-lpr: externalRedis.host is required when redis.enabled=false." -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* 6. webauthn rp_id must be derivable */ -}}
+{{- if and (not .Values.webauthn.rpId) (not .Values.ingress.host) -}}
+{{- fail "frigate-lpr: set ingress.host (webauthn.rpId/origin derive from it) or webauthn.rpId explicitly." -}}
+{{- end -}}
+
+{{- end -}}

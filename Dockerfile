@@ -33,8 +33,10 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH" \
     APP_ENV=prod
 
-# Non-root runtime user.
-RUN groupadd --system app && useradd --system --gid app --home /app app
+# Non-root runtime user. Pinned UID/GID so a shared snapshot PVC has consistent
+# ownership across the web/ingest/retention pods in the k8s split topology, and
+# so pod securityContext runAsUser/fsGroup can target a known id.
+RUN groupadd --system --gid 1001 app && useradd --system --uid 1001 --gid app --home /app app
 
 WORKDIR /app
 COPY --from=builder --chown=app:app /app /app

@@ -114,3 +114,44 @@ jobs:
           tags: frigate-lpr:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  chart:
+    name: Helm chart lint + render
+    runs-on: ubuntu-latest
+    env:
+      HELM_VERSION: "v3.16.4"
+      KUBECONFORM_VERSION: "v0.6.7"
+      CHART: charts/frigate-lpr
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install helm + kubeconform (pinned)
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz
+          sudo mv linux-amd64/helm /usr/local/bin/helm
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar -xz
+          sudo mv kubeconform /usr/local/bin/kubeconform
+          helm version
+          kubeconform -v
+      - name: Resolve chart dependencies
+        run: helm dependency build "$CHART"
+      - name: helm lint (monolith + split)
+        run: |
+          helm lint "$CHART" --values "$CHART/ci/monolith-values.yaml"
+          helm lint "$CHART" --values "$CHART/ci/split-values.yaml"
+      - name: Render + validate (monolith)
+        run: |
+          helm template t "$CHART" --values "$CHART/ci/monolith-values.yaml" --namespace lpr \
+            | kubeconform -ignore-missing-schemas -kubernetes-version 1.30.0 -summary -strict
+      - name: Render + validate (split)
+        run: |
+          helm template t "$CHART" --values "$CHART/ci/split-values.yaml" --namespace lpr \
+            | kubeconform -ignore-missing-schemas -kubernetes-version 1.30.0 -summary -strict
+      - name: Guard must reject split + ReadWriteOnce
+        run: |
+          if helm template t "$CHART" --values "$CHART/ci/split-values.yaml" \
+               --set persistence.accessMode=ReadWriteOnce >/dev/null 2>&1; then
+            echo "::error::guard did not fire for split + ReadWriteOnce"; exit 1
+          fi
+          echo "guard fired as expected"
+

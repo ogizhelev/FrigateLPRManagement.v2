@@ -1,0 +1,167 @@
+{{/*
+Expand the name of the chart.
+*/}}
+{{- define "frigate-lpr.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Fully qualified app name.
+*/}}
+{{- define "frigate-lpr.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "frigate-lpr.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Common labels.
+*/}}
+{{- define "frigate-lpr.labels" -}}
+helm.sh/chart: {{ include "frigate-lpr.chart" . }}
+{{ include "frigate-lpr.selectorLabels" . }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/part-of: frigate-lpr
+{{- end }}
+
+{{/*
+Selector labels (stable across upgrades — do NOT add version here).
+*/}}
+{{- define "frigate-lpr.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "frigate-lpr.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/*
+ServiceAccount name.
+*/}}
+{{- define "frigate-lpr.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "frigate-lpr.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}
+
+{{/*
+The component that serves HTTP (and is targeted by the Service/Ingress):
+"monolith" in monolith topology, "web" in split.
+*/}}
+{{- define "frigate-lpr.servingComponent" -}}
+{{- if eq .Values.topology "split" }}web{{- else }}monolith{{- end }}
+{{- end }}
+
+{{/*
+Container image reference. A digest, when set, wins over the tag.
+*/}}
+{{- define "frigate-lpr.image" -}}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
+{{- if .Values.image.digest -}}
+{{- printf "%s@%s" .Values.image.repository .Values.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" .Values.image.repository $tag -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Name of the Secret the app reads its env from.
+*/}}
+{{- define "frigate-lpr.secretName" -}}
+{{- if .Values.secrets.existingSecret -}}
+{{- .Values.secrets.existingSecret -}}
+{{- else -}}
+{{- include "frigate-lpr.fullname" . -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+WebAuthn rp_id: the served hostname (no scheme/port). Derived from the ingress
+host unless explicitly overridden, so it can never drift from where the app is
+reachable.
+*/}}
+{{- define "frigate-lpr.webauthnRpId" -}}
+{{- .Values.webauthn.rpId | default .Values.ingress.host -}}
+{{- end }}
+
+{{/*
+WebAuthn origin: full scheme+host. Derived as https://<ingress host> unless set.
+*/}}
+{{- define "frigate-lpr.webauthnOrigin" -}}
+{{- if .Values.webauthn.origin -}}
+{{- .Values.webauthn.origin -}}
+{{- else -}}
+{{- printf "https://%s" .Values.ingress.host -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+PostgreSQL connection parts (bundled subchart service or external).
+*/}}
+{{- define "frigate-lpr.postgresHost" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- printf "%s-postgresql" .Release.Name -}}
+{{- else -}}
+{{- .Values.externalDatabase.host -}}
+{{- end -}}
+{{- end }}
+
+{{- define "frigate-lpr.databaseUrl" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- $h := printf "%s-postgresql" .Release.Name -}}
+{{- printf "postgresql+asyncpg://%s:%s@%s:5432/%s" .Values.postgresql.auth.username .Values.postgresql.auth.password $h .Values.postgresql.auth.database -}}
+{{- else -}}
+{{- printf "postgresql+asyncpg://%s:%s@%s:%v/%s" .Values.externalDatabase.user .Values.externalDatabase.password .Values.externalDatabase.host (.Values.externalDatabase.port | int) .Values.externalDatabase.database -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Redis URL (bundled standalone master service or external).
+*/}}
+{{- define "frigate-lpr.redisUrl" -}}
+{{- if .Values.redis.enabled -}}
+{{- $h := printf "%s-redis-master" .Release.Name -}}
+{{- printf "redis://:%s@%s:6379/0" .Values.redis.auth.password $h -}}
+{{- else -}}
+{{- $pw := .Values.externalRedis.password -}}
+{{- if $pw -}}
+{{- printf "redis://:%s@%s:%v/%v" $pw .Values.externalRedis.host (.Values.externalRedis.port | int) (.Values.externalRedis.db | int) -}}
+{{- else -}}
+{{- printf "redis://%s:%v/%v" .Values.externalRedis.host (.Values.externalRedis.port | int) (.Values.externalRedis.db | int) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Whether the standalone retention CronJob should be created.
+null (default) => auto: off in monolith (in-process scheduler purges), on in split.
+*/}}
+{{- define "frigate-lpr.retentionCronEnabled" -}}
+{{- $e := .Values.app.retention.cronJob.enabled -}}
+{{- if kindIs "bool" $e -}}
+{{- $e -}}
+{{- else -}}
+{{- eq .Values.topology "split" -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+RUN_MIGRATIONS value for runtime pods: "false" when a hook Job owns migrations,
+else "true" (pods migrate on start via the advisory-locked entrypoint).
+*/}}
+{{- define "frigate-lpr.runMigrations" -}}
+{{- if .Values.migrations.runInHook -}}false{{- else -}}true{{- end -}}
+{{- end }}

@@ -36,7 +36,7 @@ mimetypes.add_type("font/otf", ".otf")
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
-    container = Container(settings)
+    container = Container(settings, enable_ingest=settings.enable_ingest)
     await container.start()
     app.state.container = container
     try:
