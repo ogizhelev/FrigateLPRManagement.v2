@@ -102,6 +102,7 @@ class Container:
         # Cache the Frigate HTTP health probe so the public /health/status endpoint
         # (unauthenticated) can't amplify traffic onto Frigate under load.
         self._frigate_health_cache: tuple[float, bool] | None = None
+        self._esphome_health_cache: tuple[float, bool] | None = None
 
         # --- device + services (built in start() after config load) -------
         self.cover: EsphomeCover | None = None
@@ -275,37 +276,47 @@ class Container:
             status["redis"] = "error"
 
         if not self._enable_ingest:
-            status["esphome"] = "disabled"
-            status["mqtt"] = "disabled"
-            status["frigate"] = "disabled"
+            status["esphome"] = status["mqtt"] = status["frigate"] = "disabled"
             return status
 
-        if self.cover is not None and self.cover.is_configured:
-            snap = await self.cover.get_snapshot()
-            status["esphome"] = "ok" if snap.connected else "error"
-        else:
-            status["esphome"] = "disabled"
-
-        if not self._config.mqtt.enabled:
-            status["mqtt"] = "disabled"
-        elif self.mqtt_ingest is not None and self.mqtt_ingest.is_connected():
-            status["mqtt"] = "ok"
-        else:
-            status["mqtt"] = "error"
-
-        if self._config.frigate.frigate_base_url:
-            now = self.clock.now().timestamp()
-            cache = self._frigate_health_cache
-            if cache is not None and now - cache[0] < 15.0:
-                ok = cache[1]
-            else:
-                ok = (await test_frigate(self._config.frigate)).ok
-                self._frigate_health_cache = (now, ok)
-            status["frigate"] = "ok" if ok else "error"
-        else:
-            status["frigate"] = "disabled"
-
+        status["esphome"] = await self._esphome_health()
+        status["mqtt"] = self._mqtt_health()
+        status["frigate"] = await self._frigate_health()
         return status
+
+    async def _esphome_health(self) -> str:
+        if self.cover is None or not self.cover.is_configured:
+            return "disabled"
+        # Cache like the Frigate probe: get_snapshot() may attempt a (slow,
+        # outbound) reconnect when the device is down, and /health/status is
+        # unauthenticated — so bound it to one probe per 15s under load.
+        now = self.clock.now().timestamp()
+        cache = self._esphome_health_cache
+        if cache is not None and now - cache[0] < 15.0:
+            ok = cache[1]
+        else:
+            ok = (await self.cover.get_snapshot()).connected
+            self._esphome_health_cache = (now, ok)
+        return "ok" if ok else "error"
+
+    def _mqtt_health(self) -> str:
+        if not self._config.mqtt.enabled:
+            return "disabled"
+        if self.mqtt_ingest is not None and self.mqtt_ingest.is_connected():
+            return "ok"
+        return "error"
+
+    async def _frigate_health(self) -> str:
+        if not self._config.frigate.frigate_base_url:
+            return "disabled"
+        now = self.clock.now().timestamp()
+        cache = self._frigate_health_cache
+        if cache is not None and now - cache[0] < 15.0:
+            ok = cache[1]
+        else:
+            ok = (await test_frigate(self._config.frigate)).ok
+            self._frigate_health_cache = (now, ok)
+        return "ok" if ok else "error"
 
     # -- integration connection tests (admin "Test connection") -------------
     async def test_mqtt_connection(self, config: MqttConfig) -> ConnectionTestResult:
@@ -325,11 +336,13 @@ class Container:
 
     async def reload_frigate(self) -> None:
         await self._load_config()
+        self._frigate_health_cache = None  # re-probe the new URL, don't serve stale
         if self.mqtt_ingest is not None:
             self.mqtt_ingest.request_reload()
 
     async def reload_esphome(self) -> None:
         await self._load_config()
+        self._esphome_health_cache = None
         if self.garage is not None:
             await self.garage.reload(self._config.esphome)
 

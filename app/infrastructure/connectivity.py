@@ -100,7 +100,10 @@ async def test_frigate(cfg: FrigateConfig, *, timeout_s: float = 5.0) -> Connect
         async with httpx.AsyncClient(timeout=timeout_s) as client:
             resp = await client.get(f"{base}/api/version")
             resp.raise_for_status()
-        return ConnectionTestResult(True, f"Connected. Frigate version {resp.text.strip()}.")
+        # Cap the echoed body: the base URL is operator-supplied, so this is a
+        # reachability check, not a tool for dumping arbitrary response bodies.
+        version = resp.text.strip()[:64]
+        return ConnectionTestResult(True, f"Connected. Frigate version {version}.")
     except Exception as exc:
         _log.info("frigate_test_failed", base_url=base, error=_reason(exc))
         return ConnectionTestResult(False, _reason(exc))
